@@ -17,7 +17,7 @@ enum FSURL {
     static var systemData = URL(fileURLWithPath: "/var/containers/Data/System")
 }
 
-private struct GoToPathTarget: Identifiable, Hashable {
+struct GoToPathTarget: Identifiable, Hashable {
     let id = UUID()
     let url: URL
     let isContainer: Bool
