@@ -405,14 +405,11 @@ struct BatteryTemperatureMonitorView: View {
     private func temperatureRow(for zone: ErosionThermalZone) -> some View {
         let temperature = model.representative(for: zone)
         let count = model.sensorCount(for: zone)
-        let detail: String
-        if count > 0 {
-            detail = "\(count) 个有效传感器"
-        } else if zone == .display {
-            detail = "尚未匹配到屏幕温度传感器"
-        } else {
-            detail = zone.unavailableDescription
-        }
+        let detail = count > 0
+            ? "\(count) 个有效传感器"
+            : (zone == .display
+                ? "尚未匹配到屏幕温度传感器"
+                : zone.unavailableDescription)
 
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: zone.symbol)
