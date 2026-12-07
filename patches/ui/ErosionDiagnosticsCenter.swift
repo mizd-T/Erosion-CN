@@ -1,6 +1,8 @@
 import SwiftUI
 import Foundation
 import Combine
+import Darwin
+import os
 
 private enum ErosionCheckState: String {
     case passed = "可用"
@@ -686,6 +688,374 @@ struct ErosionPerformanceLabView: View {
                 self.testedAt = Date()
                 self.isRunning = false
             }
+        }
+    }
+}
+
+
+// MARK: - Live device monitoring
+
+private struct ErosionProcessMetrics {
+    let cpuPercent: Double?
+    let physicalFootprint: UInt64?
+    let availableMemoryBudget: UInt64
+    let sampledAt: Date
+
+    var memoryBudgetUse: Double? {
+        guard let physicalFootprint else { return nil }
+        let total = physicalFootprint + availableMemoryBudget
+        guard total > 0 else { return nil }
+        return min(1, Double(physicalFootprint) / Double(total))
+    }
+}
+
+@MainActor
+private final class ErosionProcessMetricsModel: ObservableObject {
+    @Published private(set) var metrics: ErosionProcessMetrics?
+    @Published private(set) var thermalState = ProcessInfo.processInfo.thermalState
+    @Published private(set) var lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+    private var timer: Timer?
+    private var previousCPU: (uptime: TimeInterval, total: Double)?
+
+    func start(interval: TimeInterval = 2) {
+        stop()
+        refresh()
+        let timer = Timer.scheduledTimer(withTimeInterval: max(1, interval), repeats: true) { [weak self] _ in
+            self?.refresh()
+        }
+        timer.tolerance = 0.25
+        self.timer = timer
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        previousCPU = nil
+    }
+
+    func refresh() {
+        let now = ProcessInfo.processInfo.systemUptime
+        let cpuTotal = Self.currentProcessCPUSeconds()
+        var cpuPercent: Double?
+        if let cpuTotal, let previousCPU {
+            let elapsed = now - previousCPU.uptime
+            let delta = cpuTotal - previousCPU.total
+            if elapsed > 0, delta >= 0 {
+                let cores = Double(max(1, ProcessInfo.processInfo.activeProcessorCount))
+                cpuPercent = min(100, max(0, delta / elapsed / cores * 100))
+            }
+        }
+        if let cpuTotal { previousCPU = (now, cpuTotal) }
+
+        metrics = ErosionProcessMetrics(
+            cpuPercent: cpuPercent,
+            physicalFootprint: Self.currentPhysicalFootprint(),
+            availableMemoryBudget: UInt64(os_proc_available_memory()),
+            sampledAt: Date()
+        )
+        thermalState = ProcessInfo.processInfo.thermalState
+        lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+    }
+
+    private static func currentProcessCPUSeconds() -> Double? {
+        var usage = rusage()
+        guard getrusage(RUSAGE_SELF, &usage) == 0 else { return nil }
+        let user = Double(usage.ru_utime.tv_sec) + Double(usage.ru_utime.tv_usec) / 1_000_000
+        let system = Double(usage.ru_stime.tv_sec) + Double(usage.ru_stime.tv_usec) / 1_000_000
+        return user + system
+    }
+
+    private static func currentPhysicalFootprint() -> UInt64? {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(
+            MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size
+        )
+        let result = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { rebound in
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), rebound, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return nil }
+        return UInt64(info.phys_footprint)
+    }
+
+    deinit { timer?.invalidate() }
+}
+
+struct ErosionDeviceStatusCard: View {
+    @State private var batteryWasEnabled = false
+    @State private var batteryLevel = UIDevice.current.batteryLevel
+    @State private var thermalState = ProcessInfo.processInfo.thermalState
+    @State private var timer: Timer?
+
+    private var batteryText: String {
+        batteryLevel >= 0 ? String(format: "%.0f%%", batteryLevel * 100) : "不可读取"
+    }
+
+    private var thermalText: String {
+        switch thermalState {
+        case .nominal: return "正常"
+        case .fair: return "温热"
+        case .serious: return "严重温控"
+        case .critical: return "临界温控"
+        @unknown default: return "未知"
+        }
+    }
+
+    var body: some View {
+        ErosionCard(padding: 14) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Label("设备状态总览", systemImage: "iphone.gen3")
+                        .font(.headline)
+                    Spacer()
+                    Text(thermalText)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(ErosionTheme.accent)
+                }
+                Text(machineName())
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 0) {
+                    metric("电池电量", batteryText, symbol: "battery.100")
+                    Divider().frame(height: 34)
+                    metric("系统热状态", thermalText, symbol: "thermometer.medium")
+                    Divider().frame(height: 34)
+                    metric("处理器核心", "\(ProcessInfo.processInfo.activeProcessorCount)", symbol: "cpu")
+                }
+            }
+        }
+        .onAppear {
+            batteryWasEnabled = UIDevice.current.isBatteryMonitoringEnabled
+            UIDevice.current.isBatteryMonitoringEnabled = true
+            refresh()
+            timer = Timer.scheduledTimer(withTimeInterval: 8, repeats: true) { _ in refresh() }
+        }
+        .onDisappear {
+            timer?.invalidate()
+            timer = nil
+            if !batteryWasEnabled { UIDevice.current.isBatteryMonitoringEnabled = false }
+        }
+    }
+
+    private func metric(_ title: String, _ value: String, symbol: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(title, systemImage: symbol)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Text(value)
+                .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 7)
+    }
+
+    private func refresh() {
+        batteryLevel = UIDevice.current.batteryLevel
+        thermalState = ProcessInfo.processInfo.thermalState
+    }
+}
+
+struct ErosionMemoryMonitorView: View {
+    @StateObject private var model = ErosionProcessMetricsModel()
+    private var memoryFraction: Double { model.metrics?.memoryBudgetUse ?? 0 }
+
+    var body: some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(model.metrics?.physicalFootprint.map {
+                            ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .memory)
+                        } ?? "—")
+                        .font(.system(size: 30, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        Spacer()
+                        Text("Erosion 进程").font(.caption).foregroundStyle(.secondary)
+                    }
+                    ProgressView(value: memoryFraction, total: 1).tint(ErosionTheme.accent)
+                    HStack {
+                        Text("当前预算使用")
+                        Spacer()
+                        Text(model.metrics?.memoryBudgetUse.map { String(format: "%.0f%%", $0 * 100) } ?? "不可用")
+                            .monospacedDigit()
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
+            } header: {
+                HeaderLabel("应用内存占用", symbol: "memorychip")
+            } footer: {
+                Text("这里显示本应用进程的物理内存占用，以及 iOS 为本应用当前剩余的可分配内存预算；它不是整台设备的空闲 RAM。")
+            }
+
+            Section {
+                LabeledContent("设备物理内存", value: ByteCountFormatter.string(fromByteCount: Int64(ProcessInfo.processInfo.physicalMemory), countStyle: .memory))
+                LabeledContent("本应用物理占用", value: model.metrics?.physicalFootprint.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .memory) } ?? "不可读取")
+                LabeledContent("本应用剩余内存预算", value: model.metrics.map { ByteCountFormatter.string(fromByteCount: Int64($0.availableMemoryBudget), countStyle: .memory) } ?? "不可读取")
+                LabeledContent("最后刷新", value: model.metrics?.sampledAt.formatted(date: .omitted, time: .standard) ?? "—")
+                Button { model.refresh() } label: {
+                    Label("立即刷新", systemImage: "arrow.clockwise")
+                }
+            } header: {
+                HeaderLabel("内存资源", symbol: "chart.bar.xaxis")
+            } footer: {
+                Text("可用预算由 os_proc_available_memory() 提供，代表当前进程距离自身内存限制的剩余空间，不等同于系统整体空闲内存。")
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("内存监控")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { model.start(interval: 2) }
+        .onDisappear { model.stop() }
+    }
+}
+
+struct ErosionPerformanceMonitorView: View {
+    @StateObject private var model = ErosionProcessMetricsModel()
+
+    var body: some View {
+        List {
+            Section {
+                LabeledContent("Erosion 进程 CPU", value: model.metrics?.cpuPercent.map { String(format: "%.1f%%", $0) } ?? "采样中…")
+                LabeledContent("Erosion 内存占用", value: model.metrics?.physicalFootprint.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .memory) } ?? "不可读取")
+                LabeledContent("剩余内存预算", value: model.metrics.map { ByteCountFormatter.string(fromByteCount: Int64($0.availableMemoryBudget), countStyle: .memory) } ?? "不可读取")
+                LabeledContent("CPU 核心数", value: "\(ProcessInfo.processInfo.activeProcessorCount)")
+                LabeledContent("系统温控状态", value: thermalLabel)
+                LabeledContent("低电量模式", value: model.lowPowerMode ? "已开启" : "未开启")
+                LabeledContent("采样时间", value: model.metrics?.sampledAt.formatted(date: .omitted, time: .standard) ?? "—")
+            } header: {
+                HeaderLabel("实时性能状态", symbol: "speedometer")
+            } footer: {
+                Text("CPU 百分比是 Erosion 当前进程占总逻辑核心算力的估算值，不代表整台设备所有进程的 CPU 总负载。")
+            }
+
+            Section {
+                LabeledContent("GPU 使用率", value: "当前沙盒无法可靠读取")
+                LabeledContent("GPU 温度", value: "请查看设备温度监控中的 SoC 分区")
+                NavigationLink {
+                    BatteryTemperatureMonitorView()
+                } label: {
+                    Label("打开设备温度监控", systemImage: "thermometer.high")
+                }
+                NavigationLink {
+                    ErosionMemoryMonitorView()
+                } label: {
+                    Label("打开内存监控", systemImage: "memorychip")
+                }
+                Button { model.refresh() } label: {
+                    Label("立即刷新性能数据", systemImage: "arrow.clockwise")
+                }
+            } header: {
+                HeaderLabel("硬件可读性", symbol: "cpu")
+            } footer: {
+                Text("GPU 利用率不是普通 iOS 应用可稳定读取的公开指标；如果本机公开了 GPU 或 SoC 热传感器，它会在设备温度监控中按原始名称列出。")
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("性能监控")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { model.start(interval: 2) }
+        .onDisappear { model.stop() }
+    }
+
+    private var thermalLabel: String {
+        switch model.thermalState {
+        case .nominal: return "正常"
+        case .fair: return "温热"
+        case .serious: return "严重温控"
+        case .critical: return "临界温控"
+        @unknown default: return "未知"
+        }
+    }
+}
+
+struct ErosionDeviceHealthView: View {
+    @StateObject private var model = ErosionProcessMetricsModel()
+    @State private var batteryWasEnabled = false
+    @State private var batteryLevel = UIDevice.current.batteryLevel
+
+    private var memoryFraction: Double? { model.metrics?.memoryBudgetUse }
+    private var summary: (title: String, detail: String) {
+        if model.thermalState == .critical || model.thermalState == .serious {
+            return ("需要关注温度", "系统已进入较高热压力状态。建议暂停高负载任务并让设备自然降温。")
+        }
+        if let memoryFraction, memoryFraction >= 0.85 {
+            return ("内存余量偏低", "Erosion 当前进程已使用较大比例的可用内存预算。建议关闭不需要的页面或高占用功能。")
+        }
+        if model.thermalState == .fair || (memoryFraction ?? 0) >= 0.65 {
+            return ("轻度压力", "设备或应用存在一定温度 / 内存压力，当前状态仍需结合实际使用情况判断。")
+        }
+        if model.metrics == nil { return ("正在评估", "正在读取进程内存与系统热状态。") }
+        return ("当前状态正常", "目前没有观察到明显的系统热压力或应用内存预算紧张。")
+    }
+
+    var body: some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label(summary.title, systemImage: model.thermalState == .critical || model.thermalState == .serious ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(ErosionTheme.accent)
+                    Text(summary.detail)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.vertical, 4)
+            } header: {
+                HeaderLabel("设备状态评估", symbol: "heart.text.square")
+            } footer: {
+                Text("这是基于当前可读取指标的本地状态提示，不是 Apple 官方评分，也不能替代电池健康诊断。")
+            }
+
+            Section {
+                LabeledContent("系统温控", value: thermalLabel)
+                LabeledContent("Erosion 内存占用", value: model.metrics?.physicalFootprint.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .memory) } ?? "不可读取")
+                LabeledContent("剩余内存预算", value: model.metrics.map { ByteCountFormatter.string(fromByteCount: Int64($0.availableMemoryBudget), countStyle: .memory) } ?? "不可读取")
+                LabeledContent("电池电量", value: batteryLevel >= 0 ? String(format: "%.0f%%", batteryLevel * 100) : "系统未提供")
+                LabeledContent("低电量模式", value: model.lowPowerMode ? "已开启" : "未开启")
+            } header: {
+                HeaderLabel("评估依据", symbol: "list.bullet.clipboard")
+            }
+
+            Section {
+                LabeledContent("电池健康度", value: "当前权限范围内不可读取")
+                LabeledContent("电池循环次数", value: "当前权限范围内不可读取")
+            } header: {
+                HeaderLabel("暂不可读取的指标", symbol: "info.circle")
+            } footer: {
+                Text("电池电量不等于电池健康度。不会根据电量百分比推断电池最大容量或循环次数。")
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("设备健康评估")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            batteryWasEnabled = UIDevice.current.isBatteryMonitoringEnabled
+            UIDevice.current.isBatteryMonitoringEnabled = true
+            batteryLevel = UIDevice.current.batteryLevel
+            model.start(interval: 3)
+        }
+        .onDisappear {
+            model.stop()
+            if !batteryWasEnabled { UIDevice.current.isBatteryMonitoringEnabled = false }
+        }
+    }
+
+    private var thermalLabel: String {
+        switch model.thermalState {
+        case .nominal: return "正常"
+        case .fair: return "温热"
+        case .serious: return "严重温控"
+        case .critical: return "临界温控"
+        @unknown default: return "未知"
         }
     }
 }

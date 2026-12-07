@@ -95,6 +95,31 @@ struct ContentView: View {
                 }
 
                 Section {
+                    ErosionDeviceStatusCard()
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                    NavigationLink {
+                        BatteryTemperatureMonitorView()
+                    } label: {
+                        Label("设备温度监控", systemImage: "thermometer.high")
+                    }
+                    NavigationLink {
+                        ErosionPerformanceMonitorView()
+                    } label: {
+                        Label("性能监控", systemImage: "speedometer")
+                    }
+                    NavigationLink {
+                        ErosionDeviceHealthView()
+                    } label: {
+                        Label("设备健康评估", systemImage: "heart.text.square")
+                    }
+                } header: {
+                    Text("设备监控")
+                } footer: {
+                    Text("状态总览只显示当前可读取指标；温度和内存监控进入页面后采样，离开页面后停止。")
+                }
+
+                Section {
                     LogView()
                         .frame(height: logHeight)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))

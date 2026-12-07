@@ -5,6 +5,8 @@ struct SettingsView: View {
     @ObservedObject private var langMgr = LocalizationManager.shared
     @AppStorage("autoRespring") private var autoRespring = false
     @AppStorage(CSStoreEngine.fastScanDefaultsKey) private var useCSStoreFastScan = true
+    @AppStorage("erosionThermalRefreshInterval") private var thermalRefreshInterval = 2.0
+    @AppStorage("erosionTemperatureUnit") private var temperatureUnitRaw = "celsius"
 
     var body: some View {
         NavigationStack {
@@ -47,6 +49,22 @@ struct SettingsView: View {
                     Text("应用偏好")
                 } footer: {
                     Text("测试特性遇到系统兼容异常时，可在这里关闭并回退至传统容器扫描方式。")
+                }
+
+                Section {
+                    Picker("温度显示单位", selection: $temperatureUnitRaw) {
+                        Text("摄氏度（°C）").tag("celsius")
+                        Text("华氏度（°F）").tag("fahrenheit")
+                    }
+                    Picker("温度监控刷新频率", selection: $thermalRefreshInterval) {
+                        Text("1 秒").tag(1.0)
+                        Text("2 秒").tag(2.0)
+                        Text("5 秒").tag(5.0)
+                    }
+                } header: {
+                    Text("设备监控")
+                } footer: {
+                    Text("温度仅在设备温度监控页面打开时刷新；较短的刷新间隔会增加少量功耗。")
                 }
 
                 Section {
