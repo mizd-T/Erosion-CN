@@ -1,18 +1,49 @@
 {
-  "fill-specializations" : [
-    { "value" : { "solid" : "srgb:0.97647,0.97647,0.97647,1.00000" } },
-    { "appearance" : "dark", "value" : { "solid" : "srgb:0.06275,0.07059,0.11373,1.00000" } }
-  ],
-  "groups" : [
+  "fill-specializations": [
     {
-      "name" : "01 Brand",
-      "layers" : [
-        { "name" : "01 MicroHub M", "image-name" : "MicroHub-M.svg" }
-      ],
-      "shadow" : { "kind" : "neutral", "opacity" : 0 },
-      "translucency" : { "enabled" : false, "value" : 0 },
-      "specular" : false
+      "value": {
+        "solid": "srgb:0.97647,0.97647,0.97647,1.00000"
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "solid": "srgb:0.06275,0.07059,0.11373,1.00000"
+      }
     }
   ],
-  "supported-platforms" : { "squares" : [ "iOS" ] }
+  "groups": [
+    {
+      "name": "01 Brand",
+      "layers": [
+        {
+          "name": "01 MicroHub Icon",
+          "image-name-specializations": [
+            {
+              "value": "MicroHub-Light.svg"
+            },
+            {
+              "appearance": "dark",
+              "value": "MicroHub-Dark.svg"
+            }
+          ],
+          "glass": false
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      },
+      "specular": false
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "iOS"
+    ]
+  }
 }

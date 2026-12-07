@@ -884,10 +884,7 @@ struct ErosionDeviceStatusCard: View {
                 Text(title)
                     .font(.body.weight(.medium))
                     .foregroundStyle(.primary)
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                Spacer(minLength: 0)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)

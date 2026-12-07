@@ -355,7 +355,6 @@ struct BatteryTemperatureMonitorView: View {
             Section {
                 LabeledContent("系统热状态", value: thermalLabel)
                 LabeledContent("低电量模式", value: model.lowPowerMode ? "已开启" : "未开启")
-                LabeledContent("未归类有效读数", value: "\(model.unclassifiedReadings.count)")
                 LabeledContent("上次采样", value: model.updatedAt?.formatted(date: .omitted, time: .standard) ?? "—")
                 Button {
                     UIPasteboard.general.string = model.diagnosticReport

@@ -75,14 +75,28 @@ jobs:
           if not layers:
               raise SystemExit("App icon has no image layers")
           for layer in layers:
-              asset = icon_dir / "Assets" / layer["image-name"]
-              if not asset.is_file():
-                  raise SystemExit(f"Missing Icon Composer asset: {asset}")
-              if asset.suffix.lower() == ".svg":
-                  ET.parse(asset)
-          print(f"Validated {len(layers)} Icon Composer image layer(s).")
+              image_names = []
+              if layer.get("image-name"):
+                  image_names.append(layer["image-name"])
+              specializations = layer.get("image-name-specializations", [])
+              image_names.extend(
+                  item["value"]
+                  for item in specializations
+                  if isinstance(item.get("value"), str)
+              )
+              if not image_names:
+                  raise SystemExit(f"Icon layer has no image assets: {layer.get('name', '<unnamed>')}")
+              if not any(item.get("appearance") == "dark" for item in specializations):
+                  raise SystemExit(f"Icon layer is missing a dark appearance asset: {layer.get('name', '<unnamed>')}")
+              for image_name in image_names:
+                  asset = icon_dir / "Assets" / image_name
+                  if not asset.is_file():
+                      raise SystemExit(f"Missing Icon Composer asset: {asset}")
+                  if asset.suffix.lower() == ".svg":
+                      ET.parse(asset)
+          print(f"Validated {len(layers)} Icon Composer image layer(s) and appearance assets.")
           PY
-          perl -0pi -e 's/CURRENT_PROJECT_VERSION = 33;/CURRENT_PROJECT_VERSION = 35;/g; s/MARKETING_VERSION = 1[.]0[.]8;/MARKETING_VERSION = 1.1.0;/g' upstream/Erosion.xcodeproj/project.pbxproj
+          perl -0pi -e 's/CURRENT_PROJECT_VERSION = 33;/CURRENT_PROJECT_VERSION = 36;/g; s/MARKETING_VERSION = 1[.]0[.]8;/MARKETING_VERSION = 1.1.0;/g' upstream/Erosion.xcodeproj/project.pbxproj
           cp integration/patches/ui/MGInspectorView.swift upstream/Erosion/Tweaks/MobileGestalt/MGInspectorView.swift
           cp integration/patches/ui/GestaltHelpers.swift upstream/Erosion/Tweaks/MobileGestalt/GestaltHelpers.swift
           cp integration/patches/ui/GestaltStore.swift upstream/Erosion/Tweaks/MobileGestalt/GestaltStore.swift
