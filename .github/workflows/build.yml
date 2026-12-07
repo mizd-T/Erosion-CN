@@ -39,6 +39,7 @@ jobs:
           cp integration/patches/ui/TweaksView.swift upstream/Erosion/Tweaks/TweaksView.swift
           cp integration/patches/ui/FMRootView.swift upstream/Erosion/FileManager/FMRootView.swift
           cp integration/patches/ui/SettingsView.swift upstream/Erosion/App/SettingsView.swift
+          cp integration/patches/ui/ButtonStyles.swift upstream/Erosion/App/ButtonStyles.swift
           cp integration/patches/ui/HeaderLabel.swift upstream/Erosion/UI/Lists/HeaderLabel.swift
           cp integration/patches/ui/PlainToggle.swift upstream/Erosion/UI/Interactions/PlainToggle.swift
           cp integration/patches/ui/SectionPlatter.swift upstream/Erosion/UI/Lists/SectionPlatter.swift
