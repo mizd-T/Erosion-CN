@@ -31,157 +31,120 @@ struct FMRootView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 21) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("FILES")
-                            .font(.caption.weight(.bold))
-                            .tracking(2)
-                            .foregroundStyle(ErosionTheme.accent)
-                        HStack(alignment: .center) {
+            List {
+                Section {
+                    Button {
+                        showGoToPath = true
+                    } label: {
+                        Label {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("文件浏览")
-                                    .font(.system(size: 30, weight: .bold, design: .rounded))
-                                Text("浏览应用容器与系统目录")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            ErosionRoundIconButton(symbol: "arrow.right.to.line") {
-                                showGoToPath = true
-                            }
-                        }
-                    }
-
-                    ErosionCard {
-                        HStack(spacing: 13) {
-                            Image(systemName: "folder.badge.gearshape")
-                                .font(.system(size: 21, weight: .semibold))
-                                .foregroundStyle(ErosionTheme.accent)
-                                .frame(width: 46, height: 46)
-                                .background(ErosionTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 15))
-                            VStack(alignment: .leading, spacing: 4) {
                                 Text("路径直达")
-                                    .font(.headline.weight(.bold))
+                                    .font(.body.weight(.medium))
                                 Text("输入绝对路径，按需申请只读或写入访问权限")
-                                    .font(.caption)
+                                    .font(.footnote)
                                     .foregroundStyle(.secondary)
                             }
-                            Spacer(minLength: 0)
-                            Button {
-                                showGoToPath = true
-                            } label: {
-                                Image(systemName: "arrow.up.right")
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 34, height: 34)
-                                    .background(ErosionTheme.accent, in: Circle())
-                            }
-                            .buttonStyle(.plain)
+                        } icon: {
+                            Image(systemName: "arrow.right.to.line")
+                                .font(.system(size: 18, weight: .medium))
+                                .foregroundStyle(.tint)
                         }
                     }
-
-                    VStack(alignment: .leading, spacing: 12) {
-                        ErosionSectionHeader(title: "快捷访问", subtitle: "常用文件位置与系统工具")
-                        ErosionFeatureCard("开屏广告缓存锁定", subtitle: "应用广告缓存控制", symbol: "lock.shield.fill", tint: ErosionTheme.apricot, wideLayout: true) {
-                            AdCacheBlockerView()
-                        }
-                        ErosionFeatureCard("MobileGestalt 缓存目录", subtitle: "查看当前设备特征缓存位置", symbol: "cpu", tint: ErosionTheme.lavender, wideLayout: true) {
-                            FileBrowserView(path: MGURL.fsGestaltURL.deletingLastPathComponent(), shouldGrant: true)
-                        }
-                        ErosionFeatureCard("系统配置描述文件", subtitle: "打开 ConfigurationProfiles 目录", symbol: "doc.badge.gearshape", tint: ErosionTheme.mint, wideLayout: true) {
-                            FileBrowserView(path: FSURL.configProfiles, shouldGrant: true)
-                        }
-                        ErosionFeatureCard("本应用 Documents", subtitle: "查看 Erosion 本地文档与导出文件", symbol: "doc.text", tint: ErosionTheme.accent, wideLayout: true) {
-                            FileBrowserView(path: URL.documentsDirectory)
-                        }
-                    }
-
-                    if !navStore.recentFolders.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack {
-                                ErosionSectionHeader(title: "最近访问", subtitle: "快速回到上次打开的目录")
-                                Spacer()
-                                Button("清空") {
-                                    navStore.clear()
-                                }
-                                .font(.caption.weight(.semibold))
-                            }
-                            ErosionCard(padding: 8) {
-                                VStack(spacing: 0) {
-                                    ForEach(navStore.recentFolders) { entry in
-                                        NavigationLink {
-                                            FileBrowserView(path: URL(fileURLWithPath: entry.path), shouldGrant: true)
-                                        } label: {
-                                            HStack(spacing: 11) {
-                                                Image(systemName: "clock.arrow.circlepath")
-                                                    .foregroundStyle(ErosionTheme.lavender)
-                                                    .frame(width: 34, height: 34)
-                                                    .background(ErosionTheme.lavender.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
-                                                VStack(alignment: .leading, spacing: 3) {
-                                                    Text(entry.title)
-                                                        .font(.subheadline.weight(.semibold))
-                                                        .foregroundStyle(.primary)
-                                                        .lineLimit(1)
-                                                    Text(entry.path)
-                                                        .font(.caption2)
-                                                        .foregroundStyle(.secondary)
-                                                        .lineLimit(1)
-                                                        .truncationMode(.middle)
-                                                }
-                                                Spacer()
-                                                Image(systemName: "chevron.right")
-                                                    .font(.caption.weight(.semibold))
-                                                    .foregroundStyle(.tertiary)
-                                            }
-                                            .padding(10)
-                                            .contentShape(Rectangle())
-                                        }
-                                        .buttonStyle(.plain)
-                                        .accessibilityElement(children: .combine)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    VStack(alignment: .leading, spacing: 12) {
-                        ErosionSectionHeader(title: "应用容器", subtitle: "应用数据、插件和共享组空间")
-                        ErosionFeatureCard("应用数据容器", subtitle: "Application Data", symbol: "app.fill", tint: ErosionTheme.accent, wideLayout: true) {
-                            FileBrowserView(path: FSURL.appContainers, isContainer: true)
-                        }
-                        ErosionFeatureCard("插件数据容器", subtitle: "Plug-in Containers", symbol: "puzzlepiece.extension.fill", tint: ErosionTheme.lavender, wideLayout: true) {
-                            FileBrowserView(path: FSURL.appPlugins, isContainer: true)
-                        }
-                        ErosionFeatureCard("共享应用组", subtitle: "App Groups", symbol: "square.3.layers.3d", tint: ErosionTheme.mint, wideLayout: true) {
-                            FileBrowserView(path: FSURL.appGroup, isContainer: true)
-                        }
-                    }
-
-                    VStack(alignment: .leading, spacing: 12) {
-                        ErosionSectionHeader(title: "系统容器", subtitle: "系统守护进程与共享数据目录")
-                        ErosionFeatureCard("守护进程容器", subtitle: "InternalDaemon", symbol: "gearshape.2.fill", tint: ErosionTheme.apricot, wideLayout: true) {
-                            FileBrowserView(path: FSURL.internalDaemons, isContainer: true)
-                        }
-                        ErosionFeatureCard("系统数据容器", subtitle: "System Data", symbol: "externaldrive.fill", tint: ErosionTheme.rose, wideLayout: true) {
-                            FileBrowserView(path: FSURL.systemData, isContainer: true)
-                        }
-                        ErosionFeatureCard("系统共享组容器", subtitle: "SystemGroup", symbol: "square.stack.3d.up.fill", tint: ErosionTheme.lavender, wideLayout: true) {
-                            FileBrowserView(path: FSURL.sysGroup, isContainer: true)
-                        }
-                    }
-
-                    Text("访问范围取决于当前系统版本、App Group 配置与沙盒授权结果。")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .frame(maxWidth: .infinity, alignment: .center)
+                } header: {
+                    Text("快速操作")
                 }
-                .padding(.horizontal, 18)
-                .padding(.top, 14)
-                .padding(.bottom, 26)
+
+                Section {
+                    ErosionFeatureCard("开屏广告缓存锁定", subtitle: "应用广告缓存控制", symbol: "lock.shield.fill", tint: .orange) {
+                        AdCacheBlockerView()
+                    }
+                    ErosionFeatureCard("MobileGestalt 缓存目录", subtitle: "查看当前设备特征缓存位置", symbol: "cpu", tint: .purple) {
+                        FileBrowserView(path: MGURL.fsGestaltURL.deletingLastPathComponent(), shouldGrant: true)
+                    }
+                    ErosionFeatureCard("系统配置描述文件", subtitle: "打开 ConfigurationProfiles 目录", symbol: "doc.badge.gearshape", tint: .green) {
+                        FileBrowserView(path: FSURL.configProfiles, shouldGrant: true)
+                    }
+                    ErosionFeatureCard("本应用 Documents", subtitle: "查看 Erosion 本地文档与导出文件", symbol: "doc.text", tint: .blue) {
+                        FileBrowserView(path: URL.documentsDirectory)
+                    }
+                } header: {
+                    Text("快捷访问")
+                }
+
+                if !navStore.recentFolders.isEmpty {
+                    Section {
+                        ForEach(navStore.recentFolders) { entry in
+                            NavigationLink {
+                                FileBrowserView(path: URL(fileURLWithPath: entry.path), shouldGrant: true)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(entry.title)
+                                        .font(.body.weight(.medium))
+                                        .lineLimit(1)
+                                    Text(entry.path)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                }
+                            }
+                        }
+
+                        Button("清空最近访问", role: .destructive) {
+                            withAnimation(.snappy(duration: 0.22)) {
+                                navStore.clear()
+                            }
+                        }
+                    } header: {
+                        Text("最近访问")
+                    } footer: {
+                        Text("快速回到上次打开的目录。")
+                    }
+                }
+
+                Section {
+                    ErosionFeatureCard("应用数据容器", subtitle: "Application Data", symbol: "app.fill", tint: .blue) {
+                        FileBrowserView(path: FSURL.appContainers, isContainer: true)
+                    }
+                    ErosionFeatureCard("插件数据容器", subtitle: "Plug-in Containers", symbol: "puzzlepiece.extension.fill", tint: .purple) {
+                        FileBrowserView(path: FSURL.appPlugins, isContainer: true)
+                    }
+                    ErosionFeatureCard("共享应用组", subtitle: "App Groups", symbol: "square.3.layers.3d", tint: .green) {
+                        FileBrowserView(path: FSURL.appGroup, isContainer: true)
+                    }
+                } header: {
+                    Text("应用容器")
+                }
+
+                Section {
+                    ErosionFeatureCard("守护进程容器", subtitle: "InternalDaemon", symbol: "gearshape.2.fill", tint: .orange) {
+                        FileBrowserView(path: FSURL.internalDaemons, isContainer: true)
+                    }
+                    ErosionFeatureCard("系统数据容器", subtitle: "System Data", symbol: "externaldrive.fill", tint: .pink) {
+                        FileBrowserView(path: FSURL.systemData, isContainer: true)
+                    }
+                    ErosionFeatureCard("系统共享组容器", subtitle: "SystemGroup", symbol: "square.stack.3d.up.fill", tint: .purple) {
+                        FileBrowserView(path: FSURL.sysGroup, isContainer: true)
+                    }
+                } header: {
+                    Text("系统容器")
+                } footer: {
+                    Text("访问范围取决于当前系统版本、App Group 配置与沙盒授权结果。")
+                }
             }
-            .background(ErosionTheme.canvas.ignoresSafeArea())
-            .toolbar(.hidden, for: .navigationBar)
+            .listStyle(.insetGrouped)
+            .navigationTitle("文件")
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showGoToPath = true
+                    } label: {
+                        Image(systemName: "arrow.right.to.line")
+                    }
+                    .accessibilityLabel("路径直达")
+                }
+            }
             .sheet(isPresented: $showGoToPath) {
                 GoToPathSheet { target in
                     goToTarget = target
@@ -198,7 +161,7 @@ struct FMRootView: View {
     }
 }
 
-private struct GoToPathSheet: View {
+struct GoToPathSheet: View {
     var onNavigate: (GoToPathTarget) -> Void
 
     @Environment(\.dismiss) private var dismiss
