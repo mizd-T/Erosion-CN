@@ -33,26 +33,59 @@ private enum ErosionThermalZone: String, CaseIterable, Identifiable, Hashable {
     }
     var unavailableDescription: String {
         switch self {
-        case .battery: return "设备未公开可读取的电池温度"
-        case .surface: return "设备未公开可读取的机身温度"
-        case .display: return "设备未公开可读取的屏幕温度"
+        case .battery: return "尚未识别到电池温度来源"
+        case .surface: return "尚未识别到机身温度来源"
+        case .display: return "尚未匹配到屏幕温度来源"
         }
     }
+
+    /// Follows MiniWatts' word-based catalogue and precedence. Radio/cellular and
+    /// camera names are excluded before broad "cell"/"front" keywords, so unrelated
+    /// sensors cannot be mistaken for battery or chassis temperature.
     static func classify(_ name: String, key: String) -> Self? {
-        let expanded = (name + " " + key)
-            .replacingOccurrences(of: "([a-z0-9])([A-Z])", with: "$1 $2", options: .regularExpression)
-        let words = expanded.lowercased()
-            .components(separatedBy: CharacterSet.alphanumerics.inverted)
-            .filter { !$0.isEmpty }
+        let words = words(in: name + " " + key)
         func has(_ prefixes: String...) -> Bool {
             prefixes.contains { prefix in words.contains { $0.hasPrefix(prefix) } }
         }
+
+        if has("modem", "baseband", "wifi", "antenna", "cellular", "nfc", "uwb", "bt", "radio") { return nil }
+        if has("cam") { return nil }
+        if has("wlc", "coil", "magsafe", "wireless", "qi") { return nil }
+        if has("charger", "chg", "tcpm", "usb", "vbus") { return nil }
+        if has("nand", "ssd", "flash", "nvme") { return nil }
+        if has("tdie", "tcal", "soc", "cpu", "gpu", "ane", "pmu", "die",
+               "pacc", "eacc", "isp", "mtr", "pmgr", "amc", "odts") { return nil }
+
         if has("battery", "batt", "gauge", "gas", "cell", "pack") { return .battery }
-        if has("display", "lcd", "oled", "backlight", "panel", "screen") { return .display }
-        if has("skin", "chassis", "enclosure", "front", "back", "rear", "case", "surface", "housing", "body") {
-            return .surface
-        }
+        if has("display", "lcd", "oled", "backlight", "panel", "screen", "disp") { return .display }
+        if has("skin", "chassis", "enclosure", "front", "back", "rear", "case",
+               "surface", "housing", "body") { return .surface }
         return nil
+    }
+
+    /// Split camel-case and acronym boundaries consistently with MiniWatts.
+    private static func words(in value: String) -> [String] {
+        var result: [String] = []
+        for token in value.split(whereSeparator: { !$0.isLetter && !$0.isNumber }) {
+            let characters = Array(token)
+            var parts: [String] = []
+            var current = ""
+            for (index, character) in characters.enumerated() {
+                if character.isUppercase, !current.isEmpty, index > 0 {
+                    let previous = characters[index - 1]
+                    let next = index + 1 < characters.count ? characters[index + 1] : nil
+                    if previous.isLowercase || (previous.isUppercase && next?.isLowercase == true) {
+                        parts.append(current)
+                        current = ""
+                    }
+                }
+                current.append(character)
+            }
+            if !current.isEmpty { parts.append(current) }
+            result.append(token.lowercased())
+            if parts.count > 1 { result.append(contentsOf: parts.map { $0.lowercased() }) }
+        }
+        return result
     }
 }
 
@@ -166,6 +199,8 @@ private final class ErosionThermalProbe: @unchecked Sendable {
 @MainActor
 private final class ErosionDeviceTemperatureModel: ObservableObject {
     @Published private(set) var readings: [ErosionTemperatureReading] = []
+    @Published private(set) var rawReadings: [ErosionRawTemperatureReading] = []
+    @Published private(set) var unclassifiedReadings: [ErosionRawTemperatureReading] = []
     @Published private(set) var didRead = false
     @Published private(set) var serviceCount = 0
     @Published private(set) var updatedAt: Date?
@@ -196,13 +231,22 @@ private final class ErosionDeviceTemperatureModel: ObservableObject {
             self.updatedAt = Date()
             self.thermalState = ProcessInfo.processInfo.thermalState
             self.lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
-            self.readings = Self.merge(raw).compactMap { item in
-                guard (-40.0...150.0).contains(item.celsius),
-                      item.celsius != 0,
-                      !item.name.localizedCaseInsensitiveContains("tcal"),
-                      !item.key.localizedCaseInsensitiveContains("tcal"),
-                      let zone = ErosionThermalZone.classify(item.name, key: item.key)
-                else { return nil }
+            let merged = Self.merge(raw)
+            // Keep the complete raw stream available for model-specific investigation.
+            // MiniWatts exposes unmatched sensor services instead of silently dropping them.
+            self.rawReadings = raw.sorted { $0.index < $1.index }
+
+            let usable = merged.filter { item in
+                (-40.0...150.0).contains(item.celsius)
+                    && item.celsius != 0
+                    && !item.name.localizedCaseInsensitiveContains("tcal")
+                    && !item.key.localizedCaseInsensitiveContains("tcal")
+            }
+            self.unclassifiedReadings = usable.filter {
+                ErosionThermalZone.classify($0.name, key: $0.key) == nil
+            }
+            self.readings = usable.compactMap { item in
+                guard let zone = ErosionThermalZone.classify(item.name, key: item.key) else { return nil }
                 return ErosionTemperatureReading(
                     id: item.key.isEmpty ? "\(item.index)#\(item.name)" : item.key,
                     name: item.name, key: item.key, celsius: item.celsius,
@@ -231,6 +275,33 @@ private final class ErosionDeviceTemperatureModel: ObservableObject {
 
     func sensorCount(for zone: ErosionThermalZone) -> Int {
         readings.filter { $0.zone == zone }.count
+    }
+
+    var diagnosticReport: String {
+        let rows = rawReadings.map { item -> String in
+            let classification: String
+            if item.name.localizedCaseInsensitiveContains("tcal") || item.key.localizedCaseInsensitiveContains("tcal") {
+                classification = "校准/排除项"
+            } else if !(-40.0...150.0).contains(item.celsius) {
+                classification = "超出温度合理范围"
+            } else if item.celsius == 0 {
+                classification = "零值/未供电候选项"
+            } else {
+                classification = ErosionThermalZone.classify(item.name, key: item.key)?.title ?? "未归类"
+            }
+            let key = item.key.isEmpty ? "无 SMC key" : item.key
+            return "[\(item.index)] \(item.name) | \(key) | \(String(format: "%.2f °C", item.celsius)) | \(classification)"
+        }
+        return ([
+            "MicroHub 温度传感器诊断",
+            "设备：\(machineName())",
+            "系统：\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)",
+            "发现温度服务：\(serviceCount)",
+            "原始可读数：\(rawReadings.count)",
+            "未归类有效读数：\(unclassifiedReadings.count)",
+            "",
+            "索引 | 传感器名称 | SMC Key | 原始值 | 分类"
+        ] + rows).joined(separator: "\n")
     }
 
     private static func merge(_ values: [ErosionRawTemperatureReading]) -> [ErosionRawTemperatureReading] {
@@ -284,7 +355,14 @@ struct BatteryTemperatureMonitorView: View {
                 LabeledContent("系统热状态", value: thermalLabel)
                 LabeledContent("低电量模式", value: model.lowPowerMode ? "已开启" : "未开启")
                 LabeledContent("已发现温度服务", value: "\(model.serviceCount)")
+                LabeledContent("未归类有效读数", value: "\(model.unclassifiedReadings.count)")
                 LabeledContent("上次采样", value: model.updatedAt?.formatted(date: .omitted, time: .standard) ?? "—")
+                Button {
+                    UIPasteboard.general.string = model.diagnosticReport
+                    Haptic.shared.play(.soft)
+                } label: {
+                    Label("复制温度传感器诊断报告", systemImage: "doc.on.doc")
+                }
             } header: {
                 HeaderLabel("系统状态", symbol: "waveform.path.ecg")
             } footer: {
@@ -326,27 +404,43 @@ struct BatteryTemperatureMonitorView: View {
     @ViewBuilder
     private func temperatureRow(for zone: ErosionThermalZone) -> some View {
         let temperature = model.representative(for: zone)
-        HStack(spacing: 12) {
+        let count = model.sensorCount(for: zone)
+        let detail: String
+        if count > 0 {
+            detail = "\(count) 个有效传感器"
+        } else if zone == .display {
+            detail = "已扫描 \(model.serviceCount) 个温度服务，尚未匹配到屏幕来源"
+        } else {
+            detail = zone.unavailableDescription
+        }
+
+        HStack(alignment: .center, spacing: 12) {
             Image(systemName: zone.symbol)
                 .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(ErosionTheme.accent)
                 .frame(width: 34, height: 34)
                 .background(ErosionTheme.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
             VStack(alignment: .leading, spacing: 3) {
-                Text(zone.title).font(.body.weight(.semibold)).foregroundStyle(.primary)
-                Text(model.sensorCount(for: zone) > 0
-                     ? "\(model.sensorCount(for: zone)) 个有效传感器"
-                     : zone.unavailableDescription)
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                Text(zone.title)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
             Text(temperature.map(displayTemperature) ?? "不可读取")
-                .font(.system(.title3, design: .rounded).weight(.semibold))
+                .font(.system(size: 20, weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(temperature == nil ? Color.secondary : ErosionTheme.accent)
-                .lineLimit(1).minimumScaleFactor(0.75)
+                .lineLimit(1)
+                .frame(width: 112, alignment: .trailing)
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, 10)
         .accessibilityElement(children: .combine)
     }
 

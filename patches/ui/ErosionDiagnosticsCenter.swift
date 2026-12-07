@@ -803,22 +803,32 @@ struct ErosionDeviceStatusCard: View {
     }
 
     var body: some View {
-        ErosionCard(padding: 14) {
-            VStack(alignment: .leading, spacing: 13) {
-                Label("设备状态总览", systemImage: "iphone.gen3")
-                    .font(.headline)
-                Text(machineName())
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
-                LazyVGrid(
-                    columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .leading), count: 3),
-                    alignment: .leading,
-                    spacing: 8
-                ) {
-                    metric("电量", batteryText, symbol: "battery.100")
-                    metric("温控", thermalText, symbol: "thermometer.medium")
-                    metric("核心数", "\(ProcessInfo.processInfo.activeProcessorCount)", symbol: "cpu")
+        ErosionCard(padding: 0) {
+            VStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 9) {
+                    Label("设备状态总览", systemImage: "iphone.gen3")
+                        .font(.headline)
+                    Text(machineName())
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+
+                    HStack(spacing: 0) {
+                        metric("电量", batteryText, symbol: "battery.100")
+                        metricDivider
+                        metric("温控", thermalText, symbol: "thermometer.medium")
+                        metricDivider
+                        metric("核心数", "\(ProcessInfo.processInfo.activeProcessorCount)", symbol: "cpu")
+                    }
+                    .padding(.top, 3)
                 }
+                .padding(16)
+
+                Divider().padding(.horizontal, 16)
+                homeRow("设备温度监控", symbol: "thermometer.high") { BatteryTemperatureMonitorView() }
+                Divider().padding(.leading, 58).padding(.trailing, 16)
+                homeRow("性能监控", symbol: "speedometer") { ErosionPerformanceMonitorView() }
+                Divider().padding(.leading, 58).padding(.trailing, 16)
+                homeRow("设备健康评估", symbol: "heart.text.square") { ErosionDeviceHealthView() }
             }
         }
         .onAppear {
@@ -834,23 +844,56 @@ struct ErosionDeviceStatusCard: View {
         }
     }
 
+    private var metricDivider: some View {
+        Rectangle()
+            .fill(ErosionTheme.border)
+            .frame(width: 1, height: 46)
+            .padding(.horizontal, 3)
+    }
+
     private func metric(_ title: String, _ value: String, symbol: String) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(spacing: 3) {
             Image(systemName: symbol)
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(ErosionTheme.accent)
+                .frame(height: 18)
             Text(title)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Text(value)
-                .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                .font(.system(size: 19, weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .lineLimit(1)
-                .minimumScaleFactor(0.75)
+                .minimumScaleFactor(0.85)
+                .foregroundStyle(.primary)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 3)
+        .frame(maxWidth: .infinity, alignment: .center)
+        .padding(.vertical, 2)
+    }
+
+    private func homeRow<Destination: View>(
+        _ title: String, symbol: String, @ViewBuilder destination: () -> Destination
+    ) -> some View {
+        NavigationLink(destination: destination()) {
+            HStack(spacing: 12) {
+                Image(systemName: symbol)
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(ErosionTheme.accent)
+                    .frame(width: 30)
+                Text(title)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.primary)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func refresh() {
