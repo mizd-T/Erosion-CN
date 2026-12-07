@@ -10,18 +10,17 @@ struct HeaderLabel: View {
     }
 
     var body: some View {
-        HStack(spacing: 9) {
+        HStack(spacing: 7) {
             Image(systemName: symbol)
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(ErosionTheme.accent)
-                .frame(width: 25, height: 25)
-                .background(ErosionTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
             Text(label.loc)
-                .font(.system(size: 12, weight: .bold, design: .rounded))
+                .font(.footnote.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .textCase(nil)
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 2)
     }
 }
