@@ -65,6 +65,58 @@ struct GestaltView: View {
         }
     }
 
+    private var experimentalAdvancedAIBinding: Binding<Bool> {
+        Binding(
+            get: {
+                store.isKeyEnabled(MGKey.audioIntell)
+            },
+            set: { enabled in
+                guard enabled else {
+                    // Reuse the native-baseline restore path when turning the experiment off.
+                    store.mgSafeAdvAppleIntellGuardrailBinding().wrappedValue = false
+                    return
+                }
+
+                guard !store.isPersonalTranslatorAccidentallyDisabled() else {
+                    Alertinator.shared.alert(
+                        title: L("个人实时翻译槽位需要先修复"),
+                        body: L("检测到 Personal Translator (#266) 与本机原厂状态不一致。为避免照片高质量消除、扩图和相机 Siri 异常，请先使用顶部「一键配齐 / 修复」恢复原厂基线，再尝试开启此实验项。")
+                    )
+                    return
+                }
+
+                guard case .success((let layout, let data)) = MGCacheDataCoordinator.shared.resolveValidated(for: store.mgCurrentDict),
+                      let slotIndex = layout.featureSlotIndices[MGKey.audioIntell],
+                      layout.validateSingleBooleanSlot(slotIndex, in: data) else {
+                    Alertinator.shared.alert(
+                        title: L("CacheData 槽位未通过验证"),
+                        body: L("无法验证 Audio Intelligence (#178) 的布尔槽位，本次没有暂存任何修改。请先检查本机 CacheData 动态解析状态。")
+                    )
+                    return
+                }
+
+                Alertinator.shared.alert(
+                    title: L("确认开启 iOS 27 进阶 AI 实验能力？"),
+                    body: L("此操作会将 Audio Intelligence (#178) 暂存为开启状态。该槽位并非 iPhone / iPad 的通用原生能力，可能导致照片「高质量消除」、扩图、重构或相机 Siri 异常。Personal Translator (#266) 不会被本次操作强制开启或关闭。若出现异常，请关闭此开关、应用恢复原厂值，并手动重启设备。"),
+                    actionLabel: L("我已了解，继续开启"),
+                    action: {
+                        guard !store.isPersonalTranslatorAccidentallyDisabled(),
+                              case .success((let latestLayout, let latestData)) = MGCacheDataCoordinator.shared.resolveValidated(for: store.mgCurrentDict),
+                              let latestSlot = latestLayout.featureSlotIndices[MGKey.audioIntell],
+                              latestLayout.validateSingleBooleanSlot(latestSlot, in: latestData) else {
+                            Alertinator.shared.alert(
+                                title: L("设备状态已变化"),
+                                body: L("确认期间本机槽位状态发生变化或验证失败，没有开启实验能力。请重新检查并再试。")
+                            )
+                            return
+                        }
+                        store.mgKeyBinding([MGKey.audioIntell]).wrappedValue = true
+                    }
+                )
+            }
+        )
+    }
+
     private var dynamicIslandToggleBinding: Binding<Bool> {
         Binding(
             get: { store.isEnabled([MGKey.island]) },
@@ -370,11 +422,14 @@ struct GestaltView: View {
                     }
                     if raveSupported() || mgOverrideGates {
                         let advNativeOn = isAdvAppleIntellHD()
-                        let advConflictOn = store.isAdvAppleIntellConflictActive()
+                        let audioIntelligenceOn = store.isKeyEnabled(MGKey.audioIntell)
+                        let canWriteAudioSlot = store.canModifyFeatureSlot([MGKey.audioIntell])
+                        let translatorNeedsRepair = store.isPersonalTranslatorAccidentallyDisabled()
+
                         if advNativeOn && !mgOverrideGates {
                             PlainToggle(
-                                L("解锁 iOS 27 进阶 AI 能力 [测试特性]"),
-                                subtitle: L("✅ 本机硬件已原生开启（无需额外修改，已锁定防误关）"),
+                                L("解锁 iOS 27 进阶 AI 能力"),
+                                subtitle: L("✅ 本机硬件已原生开启，无需额外修改"),
                                 infoType: .info,
                                 infoTitle: L("iOS 27 进阶 AI 能力说明"),
                                 infoMessage: MGMsg.advAppleIntell,
@@ -383,20 +438,20 @@ struct GestaltView: View {
                             .disabled(true)
                         } else {
                             PlainToggle(
-                                L("解锁 iOS 27 进阶 AI 能力 [测试特性]"),
-                                subtitle: store.isPersonalTranslatorAccidentallyDisabled()
-                                    ? L("⚠️ 检测到个人实时翻译槽位 (#266) 被旧版误关（会导致相册消除/扩图与相机 Siri 瞬间报错），请关闭此项或点顶部一键修复")
-                                    : (advConflictOn
-                                        ? L("⚠️ 检测到已开启非原生实验槽位（会导致照片“高质量”消除报错），请直接关闭并应用恢复")
-                                        : (isNativePersonalTranslatorHD()
-                                            ? L("✅ 本机已原生开启个人实时翻译；实验性音频智能槽位已锁定关闭（强开会导致照片高质量消除报错）")
-                                            : L("已由防呆护栏自动锁定：iPhone/iPad 强开会导致照片“高质量”消除报错"))),
+                                L("解锁 iOS 27 进阶 AI 能力 [实验性]"),
+                                subtitle: translatorNeedsRepair
+                                    ? L("⚠️ Personal Translator (#266) 与原厂状态不一致，请先执行顶部「一键配齐 / 修复」")
+                                    : (audioIntelligenceOn
+                                        ? L("实验开关已暂存；可能影响照片高质量消除、扩图与相机 Siri。关闭后应用即可恢复原厂值。")
+                                        : (canWriteAudioSlot
+                                            ? L("可尝试开启 Audio Intelligence (#178)。启用前会再次确认风险。")
+                                            : L("本机 Audio Intelligence 槽位未通过动态验证，已禁止写入。"))),
                                 infoType: .warning,
-                                infoTitle: L("iOS 27 进阶 AI 防呆锁定说明"),
+                                infoTitle: L("iOS 27 进阶 AI 实验能力说明"),
                                 infoMessage: MGMsg.advAppleIntell,
-                                isOn: store.mgSafeAdvAppleIntellGuardrailBinding()
+                                isOn: experimentalAdvancedAIBinding
                             )
-                            .disabled(!advConflictOn)
+                            .disabled((!canWriteAudioSlot || translatorNeedsRepair) && !audioIntelligenceOn)
                         }
                     }
                     if !isAppleIntellHD() || mgOverrideGates {
