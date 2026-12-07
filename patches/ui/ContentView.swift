@@ -10,114 +10,130 @@ struct ContentView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 18) {
-                    pageHeader
-                    deviceHero
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Erosion")
+                            .font(.largeTitle.weight(.bold))
+                            .foregroundStyle(.primary)
+                        Text(isEnglish
+                             ? "Device configuration and system tools"
+                             : "设备配置与系统工具")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 6)
+                    .accessibilityElement(children: .combine)
+                }
 
-                    if isWorseQueryPatchedOS() {
+                if isWorseQueryPatchedOS() {
+                    Section {
                         ErosionNoticeCard(
-                            title: isEnglish ? "worse_query is patched on this iOS build" : "当前系统版本已封堵 worse_query 漏洞",
+                            title: isEnglish ? "This iOS build has patched worse_query" : "当前系统版本已封堵 worse_query 漏洞",
                             message: isEnglish
                                 ? "System and MobileGestalt writes are unavailable on this OS build. Check the supported iOS range before attempting changes."
                                 : "当前系统无法写入 MobileGestalt 或跨容器修改文件。请先核对系统版本支持范围，不要尝试强制写入。",
                             symbol: "exclamationmark.octagon.fill",
                             tint: .red
                         )
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
                     }
+                }
 
-                    if isRunningInLiveContainer() {
+                if isRunningInLiveContainer() {
+                    Section {
                         ErosionNoticeCard(
                             title: isEnglish ? "Running inside LiveContainer" : "检测到当前运行在 LiveContainer 内",
                             message: isEnglish
                                 ? "If container authorization fails, check the host App Group configuration or install Erosion as a standalone sideloaded app."
                                 : "若容器授权失败，请检查 LiveContainer 中的宿主 App Group 配置，或改为独立侧载安装。",
                             symbol: "shippingbox.fill",
-                            tint: ErosionTheme.apricot
+                            tint: .orange
                         )
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
                     }
+                }
 
-                    if stagingVault.activeStagedItemsCount > 0 {
-                        ErosionCard {
-                            HStack(alignment: .top, spacing: 12) {
-                                Image(systemName: "externaldrive.badge.exclamationmark")
-                                    .font(.system(size: 19, weight: .semibold))
-                                    .foregroundStyle(ErosionTheme.apricot)
-                                    .frame(width: 38, height: 38)
-                                    .background(ErosionTheme.apricot.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Text(isEnglish ? "Do not uninstall Erosion" : "请勿卸载 Erosion")
-                                        .font(.subheadline.weight(.bold))
-                                    Text(isEnglish
-                                         ? "\(stagingVault.activeStagedItemsCount) staged app snapshot(s) are waiting to be restored."
-                                         : "暂存舱还有 \(stagingVault.activeStagedItemsCount) 份应用数据等待还原。")
-                                        .font(.footnote)
-                                        .foregroundStyle(.secondary)
-                                    NavigationLink {
-                                        AppDataBackupView()
-                                    } label: {
-                                        Label(isEnglish ? "Open save manager" : "打开应用与游戏存档管理", systemImage: "arrow.up.right")
-                                            .font(.footnote.weight(.semibold))
-                                    }
-                                    .padding(.top, 3)
-                                }
-                                Spacer(minLength: 0)
+                if stagingVault.activeStagedItemsCount > 0 {
+                    Section {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Label(
+                                isEnglish ? "Do not uninstall Erosion" : "请勿卸载 Erosion",
+                                systemImage: "externaldrive.badge.exclamationmark"
+                            )
+                            .font(.headline)
+                            .foregroundStyle(.orange)
+
+                            Text(isEnglish
+                                 ? "\(stagingVault.activeStagedItemsCount) staged app snapshot(s) are waiting to be restored."
+                                 : "暂存舱还有 \(stagingVault.activeStagedItemsCount) 份应用数据等待还原。")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+
+                            NavigationLink {
+                                AppDataBackupView()
+                            } label: {
+                                Label(isEnglish ? "Open save manager" : "打开应用与游戏存档管理", systemImage: "arrow.up.right")
                             }
                         }
+                        .padding(.vertical, 4)
                     }
-
-                    ErosionSectionHeader(
-                        title: isEnglish ? "Live console" : "运行状态",
-                        subtitle: isEnglish ? "Runtime messages from the current session" : "当前会话的运行日志"
-                    )
-                    ErosionCard(padding: 12) {
-                        LogView()
-                            .frame(height: 218)
-                            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                    }
-
-                    ErosionSectionHeader(
-                        title: isEnglish ? "Quick actions" : "快捷操作",
-                        subtitle: isEnglish ? "System-level actions — review prompts before continuing" : "涉及系统级变更的操作都会先显示确认提示"
-                    )
-                    HStack(spacing: 12) {
-                        Button {
-                            mgr.shouldRespring = true
-                        } label: {
-                            Label(isEnglish ? "Respring" : "注销设备", systemImage: "arrow.clockwise")
-                                .font(.subheadline.weight(.semibold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 15)
-                                .foregroundStyle(ErosionTheme.accent)
-                                .background(ErosionTheme.accent.opacity(0.11), in: RoundedRectangle(cornerRadius: 17))
-                        }
-                        .buttonStyle(.plain)
-
-                        Button {
-                            promptGlobalFactoryRestore()
-                        } label: {
-                            Label(isEnglish ? "Factory restore" : "恢复原厂参数", systemImage: "shield.lefthalf.filled")
-                                .font(.subheadline.weight(.semibold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 15)
-                                .foregroundStyle(ErosionTheme.rose)
-                                .background(ErosionTheme.rose.opacity(0.11), in: RoundedRectangle(cornerRadius: 17))
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    Text("v\(AppInfo.appVersion) (Build \(AppInfo.appBuild)) · \(UIDevice.current.systemName) \(UIDevice.current.systemVersion) (\(buildNumber())) · \(machineName())")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.top, 3)
                 }
-                .padding(.horizontal, 18)
-                .padding(.top, 14)
-                .padding(.bottom, 24)
+
+                Section {
+                    LabeledContent(isEnglish ? "Device" : "设备", value: machineName())
+                    LabeledContent(isEnglish ? "System" : "系统", value: "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)")
+                    LabeledContent("Build", value: "\(buildNumber())")
+                    LabeledContent(isEnglish ? "App version" : "应用版本", value: "v\(AppInfo.appVersion) (\(AppInfo.appBuild))")
+                } header: {
+                    Text(isEnglish ? "Device status" : "设备状态")
+                }
+
+                Section {
+                    LogView()
+                        .frame(height: 218)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                } header: {
+                    Text(isEnglish ? "Runtime log" : "运行日志")
+                } footer: {
+                    Text(isEnglish ? "Messages from the current app session." : "当前会话的运行信息。")
+                }
+
+                Section {
+                    Button {
+                        mgr.shouldRespring = true
+                    } label: {
+                        Label(isEnglish ? "Respring" : "注销设备", systemImage: "arrow.clockwise")
+                    }
+
+                    Button(role: .destructive) {
+                        promptGlobalFactoryRestore()
+                    } label: {
+                        Label(isEnglish ? "Restore original device settings" : "一键恢复原机出厂参数", systemImage: "arrow.counterclockwise.shield.fill")
+                    }
+                } header: {
+                    Text(isEnglish ? "Quick actions" : "快捷操作")
+                } footer: {
+                    Text("「一键恢复原机出厂参数」将校验并原位还原 MobileGestalt 原厂备份（含跨重装系统金库冗余与 SHA-256 核验），同时自动清除锁屏底部文字、资产铭牌、伪监管残留与拨号键盘缓存。")
+                }
             }
-            .background(ErosionTheme.canvas.ignoresSafeArea())
-            .toolbar(.hidden, for: .navigationBar)
+            .listStyle(.insetGrouped)
+            .navigationTitle(isEnglish ? "Home" : "主页")
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showSettings = true
+                    } label: {
+                        Image(systemName: "gearshape")
+                    }
+                    .accessibilityLabel(isEnglish ? "Settings" : "设置")
+                }
+            }
             .sheet(isPresented: $showSettings) {
                 SettingsView()
             }
@@ -127,93 +143,7 @@ struct ContentView: View {
                 }
             }
         }
-    }
-
-    private var pageHeader: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                    .fill(LinearGradient(
-                        colors: [ErosionTheme.accent, ErosionTheme.lavender],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ))
-                Image(systemName: "circle.hexagongrid.fill")
-                    .font(.system(size: 21, weight: .semibold))
-                    .foregroundStyle(.white)
-            }
-            .frame(width: 46, height: 46)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text("EROSION")
-                    .font(.system(size: 22, weight: .black, design: .rounded))
-                    .tracking(1.4)
-                Text(isEnglish ? "Device customization studio" : "设备定制与系统工具箱")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            ErosionRoundIconButton(symbol: "gearshape") {
-                showSettings = true
-            }
-        }
-    }
-
-    private var deviceHero: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            HStack {
-                ErosionTag(
-                    title: isEnglish ? "DEVICE OVERVIEW" : "设备概览",
-                    symbol: "iphone",
-                    tint: .white,
-                    darkText: true
-                )
-                Spacer()
-                Image(systemName: "sparkles")
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.75))
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(machineName())
-                    .font(.system(size: 27, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                Text("\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)  ·  \(buildNumber())")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.82))
-            }
-
-            HStack(spacing: 8) {
-                ErosionTag(title: isEnglish ? "Local tools" : "本地工具", symbol: "cpu", tint: .white, darkText: true)
-                ErosionTag(title: isEnglish ? "Safety checks" : "安全校验", symbol: "checkmark.shield", tint: .white, darkText: true)
-            }
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            RoundedRectangle(cornerRadius: 27, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            Color(red: 0.20, green: 0.47, blue: 0.69),
-                            Color(red: 0.39, green: 0.43, blue: 0.70),
-                            Color(red: 0.54, green: 0.46, blue: 0.73)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .overlay(alignment: .bottomTrailing) {
-                    Circle()
-                        .fill(.white.opacity(0.07))
-                        .frame(width: 170, height: 170)
-                        .offset(x: 48, y: 62)
-                        .blur(radius: 1)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 27, style: .continuous))
-        }
+        .animation(.snappy(duration: 0.24), value: stagingVault.activeStagedItemsCount)
     }
 
     private func promptGlobalFactoryRestore() {
