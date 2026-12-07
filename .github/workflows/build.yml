@@ -60,6 +60,28 @@ jobs:
           cp integration/branding/InfoPlist/en.lproj/InfoPlist.strings upstream/Erosion/en.lproj/InfoPlist.strings
           rm -rf upstream/Erosion/AppIcon.icon
           cp -R integration/branding/AppIcon.icon upstream/Erosion/AppIcon.icon
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import xml.etree.ElementTree as ET
+
+          icon_dir = pathlib.Path("upstream/Erosion/AppIcon.icon")
+          document = json.loads((icon_dir / "icon.json").read_text())
+          layers = [
+              layer
+              for group in document.get("groups", [])
+              for layer in group.get("layers", [])
+          ]
+          if not layers:
+              raise SystemExit("App icon has no image layers")
+          for layer in layers:
+              asset = icon_dir / "Assets" / layer["image-name"]
+              if not asset.is_file():
+                  raise SystemExit(f"Missing Icon Composer asset: {asset}")
+              if asset.suffix.lower() == ".svg":
+                  ET.parse(asset)
+          print(f"Validated {len(layers)} Icon Composer image layer(s).")
+          PY
           perl -0pi -e 's/CURRENT_PROJECT_VERSION = 33;/CURRENT_PROJECT_VERSION = 34;/g; s/MARKETING_VERSION = 1[.]0[.]8;/MARKETING_VERSION = 1.0.9;/g' upstream/Erosion.xcodeproj/project.pbxproj
           cp integration/patches/ui/MGInspectorView.swift upstream/Erosion/Tweaks/MobileGestalt/MGInspectorView.swift
           cp integration/patches/ui/GestaltHelpers.swift upstream/Erosion/Tweaks/MobileGestalt/GestaltHelpers.swift
