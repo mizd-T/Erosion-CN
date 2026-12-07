@@ -107,31 +107,23 @@ struct GestaltView: View {
     }
     
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            LazyVStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("MOBILEGESTALT")
-                        .font(.caption.weight(.bold))
-                        .tracking(2)
-                        .foregroundStyle(.white.opacity(0.78))
-                    Text("设备特征控制台")
-                        .font(.system(size: 27, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
+        List {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("设备特征")
+                        .font(.largeTitle.weight(.bold))
+                        .foregroundStyle(.primary)
                     Text("管理设备身份、硬件能力与系统功能开关")
                         .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.82))
-                    HStack(spacing: 7) {
-                        ErosionTag(title: "原厂备份", symbol: "shield.lefthalf.filled", tint: .white, darkText: true)
-                        ErosionTag(title: "写后校验", symbol: "checkmark.seal", tint: .white, darkText: true)
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        ErosionTag(title: "原厂备份", symbol: "shield.lefthalf.filled", tint: .green)
+                        ErosionTag(title: "写后校验", symbol: "checkmark.seal", tint: .blue)
                     }
-                    .padding(.top, 4)
+                    .padding(.top, 2)
                 }
-                .padding(18)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background {
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .fill(LinearGradient(colors: [ErosionTheme.accent, ErosionTheme.lavender], startPoint: .topLeading, endPoint: .bottomTrailing))
-                }
+                .padding(.vertical, 8)
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
                 Section {
                     NavigationLink {
                         MGInspectorView(store: store)
@@ -789,11 +781,7 @@ struct GestaltView: View {
                     }
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 14)
-            .padding(.bottom, 28)
-        }
-        .background(ErosionTheme.canvas.ignoresSafeArea())
+            .listStyle(.insetGrouped)
             .navigationTitle("MobileGestalt")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
