@@ -51,6 +51,12 @@ jobs:
           cp integration/patches/ui/MGConfigurationProfilesView.swift upstream/Erosion/App/MGConfigurationProfilesView.swift
           cp integration/patches/ui/LaunchArtworkModule.swift upstream/Erosion/Tweaks/LaunchArtworkModule.swift
           cp integration/patches/ui/BatteryTemperatureMonitor.swift upstream/Erosion/Tweaks/Diagnostics/BatteryTemperatureMonitor.swift
+          cp integration/patches/ui/ErosionDiagnosticsCenter.swift upstream/Erosion/Tweaks/Diagnostics/ErosionDiagnosticsCenter.swift
+          cp integration/patches/ui/MGInspectorView.swift upstream/Erosion/Tweaks/MobileGestalt/MGInspectorView.swift
+          cp integration/patches/ui/GestaltHelpers.swift upstream/Erosion/Tweaks/MobileGestalt/GestaltHelpers.swift
+          cp integration/patches/ui/GestaltStore.swift upstream/Erosion/Tweaks/MobileGestalt/GestaltStore.swift
+          rm -rf upstream/Erosion/Tweaks/PosterBoard upstream/Erosion/Tweaks/Keypads
+          find upstream/Erosion -name '*.swift' -type f -exec perl -pi -e 's/\.(?:orange|green|yellow|purple|pink|cyan|mint|teal|indigo|red)\b/.blue/g; s/\.system(?:Orange|Green|Yellow|Purple|Pink|Cyan|Mint|Teal|Indigo|Red)\b/.systemBlue/g' {} +
 
       - name: Build unsigned IPA
         working-directory: upstream

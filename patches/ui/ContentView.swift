@@ -11,6 +11,9 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             List {
+                let logLineCount = max(1, mgr.logOutput.split(separator: "\n").count)
+                let logHeight = min(max(CGFloat(logLineCount) * 18 + 12, 72), 144)
+
                 Section {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Erosion")
@@ -93,7 +96,7 @@ struct ContentView: View {
 
                 Section {
                     LogView()
-                        .frame(height: 218)
+                        .frame(height: logHeight)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
@@ -135,7 +138,7 @@ struct ContentView: View {
                 } header: {
                     Text(isEnglish ? "Quick actions" : "快捷操作")
                 } footer: {
-                    Text("「一键恢复原机出厂参数」将校验并原位还原 MobileGestalt 原厂备份（含跨重装系统金库冗余与 SHA-256 核验），同时自动清除锁屏底部文字、资产铭牌、伪监管残留与拨号键盘缓存。")
+                    Text("「一键恢复原机出厂参数」将校验并原位还原 MobileGestalt 原厂备份（含跨重装系统金库冗余与 SHA-256 核验），同时自动清除锁屏底部文字、资产铭牌及伪监管残留。")
                 }
             }
             .listStyle(.insetGrouped)

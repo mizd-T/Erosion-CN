@@ -80,10 +80,10 @@ struct ErosionTag: View {
                 .font(.caption.weight(.semibold))
                 .lineLimit(1)
         }
-        .foregroundStyle(darkText ? Color.primary : tint)
+        .foregroundStyle(ErosionTheme.accent)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(tint.opacity(0.11), in: Capsule())
+        .background(ErosionTheme.accent.opacity(0.11), in: Capsule())
     }
 }
 
@@ -97,7 +97,7 @@ struct ErosionNoticeCard: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: symbol)
                 .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(tint)
+                .foregroundStyle(ErosionTheme.accent)
                 .frame(width: 30, height: 30)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
@@ -113,10 +113,10 @@ struct ErosionNoticeCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(tint.opacity(0.075), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(ErosionTheme.accent.opacity(0.075), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(tint.opacity(0.15), lineWidth: 1)
+                .stroke(ErosionTheme.accent.opacity(0.15), lineWidth: 1)
         }
     }
 }
@@ -163,7 +163,7 @@ struct ErosionFeatureCard<Destination: View>: View {
             } icon: {
                 Image(systemName: symbol)
                     .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(tint)
+                    .foregroundStyle(ErosionTheme.accent)
                     .frame(width: 30, height: 30)
                     .accessibilityHidden(true)
             }
@@ -181,7 +181,7 @@ struct ErosionRoundIconButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(tint)
+                .foregroundStyle(ErosionTheme.accent)
                 .frame(width: 42, height: 42)
                 .contentShape(Circle())
         }

@@ -190,13 +190,7 @@ struct BatteryTemperatureMonitorView: View {
         BatteryTemperaturePresentation(rawValue: presentationRaw) ?? .dial
     }
 
-    private var tint: Color {
-        guard let value = model.latest?.celsius else { return .blue }
-        if value >= 45 { return .red }
-        if value >= 40 { return .orange }
-        if value >= 35 { return .yellow }
-        return .green
-    }
+    private var tint: Color { ErosionTheme.accent }
 
     private var progress: Double {
         guard let value = model.latest?.celsius else { return 0 }
@@ -276,6 +270,18 @@ struct BatteryTemperatureMonitorView: View {
             } footer: {
                 Text("同一 SMC Key 的重复 HID 服务会先合并；不同电池通道不求平均，界面只显示有效电池温度中的最高值。三种展示模式共用同一个实时数据源。")
             }
+
+            Section {
+                NavigationLink {
+                    PowerTelemetryView()
+                } label: {
+                    Label("电池历史与温控遥测", systemImage: "chart.xyaxis.line")
+                }
+            } header: {
+                HeaderLabel("历史电源数据", symbol: "battery.100")
+            } footer: {
+                Text("这里读取 Powerlog 历史快照中的容量、循环次数与温控事件；它与上方 HID 实时最高温度使用不同数据源。")
+            }
         }
         .listStyle(.insetGrouped)
         .navigationTitle("电池温度监测")
@@ -333,7 +339,7 @@ struct BatteryTemperatureMonitorView: View {
                 Circle()
                     .trim(from: 0, to: progress)
                     .stroke(
-                        AngularGradient(colors: [.green, .yellow, .orange, .red], center: .center),
+                        AngularGradient(colors: [ErosionTheme.accent.opacity(0.45), ErosionTheme.accent.opacity(0.7), ErosionTheme.accent], center: .center),
                         style: StrokeStyle(lineWidth: 13, lineCap: .round)
                     )
                     .rotationEffect(.degrees(-90))
