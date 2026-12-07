@@ -30,8 +30,8 @@ private final class ErosionConfigurationProfilesModel: ObservableObject {
             let urls = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.fileSizeKey])
                 .filter { $0.pathExtension == "plist" }
             profiles = urls.compactMap { url in
-                guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-                      (size ?? 0) <= 12 * 1024 * 1024,
+                guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize,
+                      size <= 12 * 1024 * 1024,
                       let data = try? Data(contentsOf: url),
                       let profile = try? PropertyListDecoder().decode(ErosionConfigurationProfile.self, from: data),
                       Self.digest(profile.snapshot) == profile.snapshotSHA256 else { return nil }

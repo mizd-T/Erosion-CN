@@ -328,7 +328,7 @@ private enum LaunchArtworkService {
 
     private static func saveRecord(_ record: LaunchArtworkRecord, for app: LaunchArtworkApplication) throws {
         try FileManager.default.createDirectory(at: storageRoot, withIntermediateDirectories: true)
-        let url = recordURL(app)
+        var url = recordURL(app)
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
         let data = try encoder.encode(record)
@@ -413,13 +413,12 @@ struct LaunchArtworkView: View {
     private func reload() {
         guard !isLoading else { return }
         isLoading = true
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.main.async {
+            // Container permission prompts and worse_query access are coordinated on the main thread.
             let found = LaunchArtworkService.applications()
-            DispatchQueue.main.async {
-                applications = found
-                isLoading = false
-                status = found.isEmpty ? L("若目标应用尚未启动过，请先打开它一次，再返回此处重新扫描。") : nil
-            }
+            applications = found
+            isLoading = false
+            status = found.isEmpty ? L("若目标应用尚未启动过，请先打开它一次，再返回此处重新扫描。") : nil
         }
     }
 }
