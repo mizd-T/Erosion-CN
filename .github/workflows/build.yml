@@ -2,6 +2,9 @@ name: Build MicroHub IPA (Device Utility Hub)
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feat/full-ui-redesign
 
 concurrency:
   group: erosion-cn-full-ui-redesign-build
