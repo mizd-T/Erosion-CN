@@ -1,9 +1,6 @@
 name: Build MicroHub IPA (Device Utility Hub)
 
 on:
-  push:
-    branches:
-      - feat/full-ui-redesign
   workflow_dispatch:
 
 concurrency:

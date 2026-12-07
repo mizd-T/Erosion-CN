@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <path fill="#007AFF" d="
+  <!-- MicroHub M, proportion-matched to the user's light/dark reference icons. -->
+  <path fill="#3479F4" transform="matrix(1.045 0 0 0.971 -19.45 15.7)" d="
     M 210 690
     L 210 350
     C 210 272 300 238 358 296

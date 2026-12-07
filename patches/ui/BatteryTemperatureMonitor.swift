@@ -43,7 +43,9 @@ private enum ErosionThermalZone: String, CaseIterable, Identifiable, Hashable {
     /// camera names are excluded before broad "cell"/"front" keywords, so unrelated
     /// sensors cannot be mistaken for battery or chassis temperature.
     static func classify(_ name: String, key: String) -> Self? {
-        let words = words(in: name + " " + key)
+        // Match MiniWatts' catalogue against the reported sensor name only.
+        // SMC LocationID keys are identifiers, not human-readable sensor labels.
+        let words = words(in: name)
         func has(_ prefixes: String...) -> Bool {
             prefixes.contains { prefix in words.contains { $0.hasPrefix(prefix) } }
         }
@@ -57,9 +59,8 @@ private enum ErosionThermalZone: String, CaseIterable, Identifiable, Hashable {
                "pacc", "eacc", "isp", "mtr", "pmgr", "amc", "odts") { return nil }
 
         if has("battery", "batt", "gauge", "gas", "cell", "pack") { return .battery }
-        if has("display", "lcd", "oled", "backlight", "panel", "screen", "disp") { return .display }
-        if has("skin", "chassis", "enclosure", "front", "back", "rear", "case",
-               "surface", "housing", "body") { return .surface }
+        if has("display", "lcd", "oled", "backlight") { return .display }
+        if has("skin", "chassis", "enclosure", "front", "back", "rear", "case") { return .surface }
         return nil
     }
 
@@ -354,7 +355,6 @@ struct BatteryTemperatureMonitorView: View {
             Section {
                 LabeledContent("系统热状态", value: thermalLabel)
                 LabeledContent("低电量模式", value: model.lowPowerMode ? "已开启" : "未开启")
-                LabeledContent("已发现温度服务", value: "\(model.serviceCount)")
                 LabeledContent("未归类有效读数", value: "\(model.unclassifiedReadings.count)")
                 LabeledContent("上次采样", value: model.updatedAt?.formatted(date: .omitted, time: .standard) ?? "—")
                 Button {
@@ -409,7 +409,7 @@ struct BatteryTemperatureMonitorView: View {
         if count > 0 {
             detail = "\(count) 个有效传感器"
         } else if zone == .display {
-            detail = "已扫描 \(model.serviceCount) 个温度服务，尚未匹配到屏幕来源"
+            detail = "尚未匹配到屏幕温度传感器"
         } else {
             detail = zone.unavailableDescription
         }
