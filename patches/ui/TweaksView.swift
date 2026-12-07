@@ -54,7 +54,7 @@ struct TweaksView: View {
                     categoryHeader(id: "monitoring", title: "设备监控", subtitle: "温度、内存、硬件信息与健康状态",
                                    symbol: "waveform.path.ecg", count: 5)
                     if expandedCategory == "monitoring" {
-                        ErosionFeatureCard("设备温度监控", subtitle: "SoC、CPU/GPU 相关热传感器、电池及全部可读温度通道", symbol: "thermometer.high") {
+                        ErosionFeatureCard("设备温度监控", subtitle: "电池、机身与屏幕温度", symbol: "thermometer.high") {
                             BatteryTemperatureMonitorView()
                         }
                         ErosionFeatureCard("内存监控", subtitle: "Erosion 进程占用与当前可分配内存预算", symbol: "memorychip") {
@@ -73,8 +73,8 @@ struct TweaksView: View {
                 }
 
                 Section {
-                    categoryHeader(id: "security", title: "配置与安全", subtitle: "配置快照、差异比较、恢复与修改历史",
-                                   symbol: "checkmark.shield", count: 4)
+                    categoryHeader(id: "security", title: "配置与安全", subtitle: "配置快照、差异比较与修改历史",
+                                   symbol: "checkmark.shield", count: 3)
                     if expandedCategory == "security" {
                         ErosionFeatureCard("配置方案", subtitle: "保存、管理并应用完整 MobileGestalt 快照", symbol: "square.stack.3d.up") {
                             MGConfigurationProfilesView()
@@ -84,9 +84,6 @@ struct TweaksView: View {
                         }
                         ErosionFeatureCard("修改历史与回滚", subtitle: "查看成功写入记录并安全恢复历史快照", symbol: "clock.arrow.circlepath") {
                             ErosionMGChangeHistoryView()
-                        }
-                        ErosionFeatureCard("恢复默认机型", subtitle: "只恢复设备身份与屏幕 subtype，不改动其他设置", symbol: "iphone.gen3") {
-                            ModelIdentityRestoreView()
                         }
                     }
                 }
@@ -123,7 +120,7 @@ struct TweaksView: View {
                 Section {
                     ErosionNoticeCard(
                         title: "实验特性提示",
-                        message: "温度传感器名称和可读性随机型、系统版本而异；测试模块也可能受设备硬件与容器权限限制。诊断页面会区分可用、受限和未找到。",
+                        message: "温度监控只展示可识别的电池、机身与屏幕传感器；设备未公开的读数会明确显示不可读取。其他测试模块也可能受硬件与容器权限限制。",
                         symbol: "info.circle"
                     )
                     .listRowInsets(EdgeInsets())

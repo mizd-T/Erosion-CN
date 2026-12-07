@@ -804,24 +804,20 @@ struct ErosionDeviceStatusCard: View {
 
     var body: some View {
         ErosionCard(padding: 14) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Label("设备状态总览", systemImage: "iphone.gen3")
-                        .font(.headline)
-                    Spacer()
-                    Text(thermalText)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(ErosionTheme.accent)
-                }
+            VStack(alignment: .leading, spacing: 13) {
+                Label("设备状态总览", systemImage: "iphone.gen3")
+                    .font(.headline)
                 Text(machineName())
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
-                HStack(spacing: 0) {
-                    metric("电池电量", batteryText, symbol: "battery.100")
-                    Divider().frame(height: 34)
-                    metric("系统热状态", thermalText, symbol: "thermometer.medium")
-                    Divider().frame(height: 34)
-                    metric("处理器核心", "\(ProcessInfo.processInfo.activeProcessorCount)", symbol: "cpu")
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .leading), count: 3),
+                    alignment: .leading,
+                    spacing: 8
+                ) {
+                    metric("电量", batteryText, symbol: "battery.100")
+                    metric("温控", thermalText, symbol: "thermometer.medium")
+                    metric("核心数", "\(ProcessInfo.processInfo.activeProcessorCount)", symbol: "cpu")
                 }
             }
         }
@@ -839,12 +835,14 @@ struct ErosionDeviceStatusCard: View {
     }
 
     private func metric(_ title: String, _ value: String, symbol: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Label(title, systemImage: symbol)
+        VStack(alignment: .leading, spacing: 5) {
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(ErosionTheme.accent)
+            Text(title)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
             Text(value)
                 .font(.system(.subheadline, design: .rounded).weight(.semibold))
                 .monospacedDigit()
@@ -852,7 +850,7 @@ struct ErosionDeviceStatusCard: View {
                 .minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
     }
 
     private func refresh() {
@@ -938,7 +936,6 @@ struct ErosionPerformanceMonitorView: View {
 
             Section {
                 LabeledContent("GPU 使用率", value: "当前沙盒无法可靠读取")
-                LabeledContent("GPU 温度", value: "请查看设备温度监控中的 SoC 分区")
                 NavigationLink {
                     BatteryTemperatureMonitorView()
                 } label: {
@@ -955,7 +952,7 @@ struct ErosionPerformanceMonitorView: View {
             } header: {
                 HeaderLabel("硬件可读性", symbol: "cpu")
             } footer: {
-                Text("GPU 利用率不是普通 iOS 应用可稳定读取的公开指标；如果本机公开了 GPU 或 SoC 热传感器，它会在设备温度监控中按原始名称列出。")
+                Text("GPU 利用率不是普通 iOS 应用可稳定读取的公开指标；设备温度页仅展示可识别的电池、机身与屏幕温度。")
             }
         }
         .listStyle(.insetGrouped)

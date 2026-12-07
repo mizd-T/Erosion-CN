@@ -69,11 +69,11 @@ struct SettingsView: View {
 
                 Section {
                     AppInfoCell(build: build)
-                    Text("基于 jailbreak.party 上游构建 · Kianuni 中英双语与防白苹果安全加固版")
+                    Text(LocalizationManager.isEnglish ? "Device tools and utilities" : "微枢 MicroHub · 设备实用工具中心")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 } header: {
-                    Text("关于 Erosion")
+                    Text(LocalizationManager.isEnglish ? "About MicroHub" : "关于微枢")
                 }
 
                 Section {
@@ -106,7 +106,7 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Text("Erosion · Device customization toolkit")
+                    Text("MicroHub · Device Utility Hub")
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                         .frame(maxWidth: .infinity, alignment: .center)

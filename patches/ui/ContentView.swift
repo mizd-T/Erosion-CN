@@ -1,7 +1,6 @@
 import SwiftUI
 
 struct ContentView: View {
-    @AppStorage("ogMachineName") private var ogMachineName = ""
     @EnvironmentObject private var mgr: ErosionManager
     @ObservedObject private var stagingVault = APFSStagingVault.shared
     @State private var showSettings = false
@@ -16,12 +15,12 @@ struct ContentView: View {
 
                 Section {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Erosion")
+                        Text(isEnglish ? "MicroHub" : "微枢")
                             .font(.largeTitle.weight(.bold))
                             .foregroundStyle(.primary)
                         Text(isEnglish
-                             ? "Device configuration and system tools"
-                             : "设备配置与系统工具")
+                             ? "Device tools & utilities"
+                             : "设备管理与实用工具")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -133,19 +132,14 @@ struct ContentView: View {
 
                 Section {
                     NavigationLink {
-                        ModelIdentityRestoreView()
-                    } label: {
-                        Label("恢复默认机型", systemImage: "iphone.gen3")
-                    }
-                    NavigationLink {
                         MGConfigurationProfilesView()
                     } label: {
                         Label("配置方案", systemImage: "square.stack.3d.up")
                     }
                 } header: {
-                    Text("设备快捷操作")
+                    Text("配置管理")
                 } footer: {
-                    Text("恢复默认机型只重置设备身份与屏幕 subtype；配置方案可以保存并调用完整 MobileGestalt 状态。")
+                    Text("保存、比较并应用完整 MobileGestalt 配置快照。")
                 }
 
                 Section {
@@ -181,11 +175,6 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showSettings) {
                 SettingsView()
-            }
-            .onAppear {
-                if ogMachineName.isEmpty {
-                    ogMachineName = machineName()
-                }
             }
         }
         .animation(.snappy(duration: 0.24), value: stagingVault.activeStagedItemsCount)

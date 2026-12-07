@@ -1,4 +1,4 @@
-name: Build Erosion-CN IPA (Full UI Redesign)
+name: Build MicroHub IPA (Device Utility Hub)
 
 on:
   push:
@@ -50,11 +50,17 @@ jobs:
           cp integration/patches/ui/TextFieldBackground.swift upstream/Erosion/UI/Interactions/TextFieldBackground.swift
           cp integration/patches/ui/ToolbarLabel.swift upstream/Erosion/UI/Interactions/ToolbarLabel.swift
           cp integration/patches/ui/CompactAlert.swift upstream/Erosion/UI/Alerts/CompactAlert.swift
-          cp integration/patches/ui/ModelIdentityRestoreView.swift upstream/Erosion/App/ModelIdentityRestoreView.swift
           cp integration/patches/ui/MGConfigurationProfilesView.swift upstream/Erosion/App/MGConfigurationProfilesView.swift
           cp integration/patches/ui/LaunchArtworkModule.swift upstream/Erosion/Tweaks/LaunchArtworkModule.swift
           cp integration/patches/ui/BatteryTemperatureMonitor.swift upstream/Erosion/Tweaks/Diagnostics/BatteryTemperatureMonitor.swift
           cp integration/patches/ui/ErosionDiagnosticsCenter.swift upstream/Erosion/Tweaks/Diagnostics/ErosionDiagnosticsCenter.swift
+          rm -f upstream/Erosion/App/ModelIdentityRestoreView.swift
+          mkdir -p upstream/Erosion/zh-Hans.lproj upstream/Erosion/en.lproj
+          cp integration/branding/InfoPlist/zh-Hans.lproj/InfoPlist.strings upstream/Erosion/zh-Hans.lproj/InfoPlist.strings
+          cp integration/branding/InfoPlist/en.lproj/InfoPlist.strings upstream/Erosion/en.lproj/InfoPlist.strings
+          rm -rf upstream/Erosion/AppIcon.icon
+          cp -R integration/branding/AppIcon.icon upstream/Erosion/AppIcon.icon
+          perl -0pi -e 's/INFOPLIST_KEY_CFBundleDisplayName = Erosion;/INFOPLIST_KEY_CFBundleDisplayName = 微枢;/g; s/CURRENT_PROJECT_VERSION = 33;/CURRENT_PROJECT_VERSION = 34;/g; s/MARKETING_VERSION = 1\\.0\\.8;/MARKETING_VERSION = 1.0.9;/g' upstream/Erosion.xcodeproj/project.pbxproj
           cp integration/patches/ui/MGInspectorView.swift upstream/Erosion/Tweaks/MobileGestalt/MGInspectorView.swift
           cp integration/patches/ui/GestaltHelpers.swift upstream/Erosion/Tweaks/MobileGestalt/GestaltHelpers.swift
           cp integration/patches/ui/GestaltStore.swift upstream/Erosion/Tweaks/MobileGestalt/GestaltStore.swift
@@ -66,12 +72,13 @@ jobs:
         run: |
           chmod +x ipabuild.sh
           ./ipabuild.sh
+          mv Erosion_v1.0.9_Bilingual.ipa MicroHub_v1.0.9.ipa
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Erosion-CN-Full-UI-Redesign
-          path: upstream/Erosion_*.ipa
+          name: MicroHub-v1.0.9-IPA
+          path: upstream/MicroHub_v1.0.9.ipa
           if-no-files-found: error
           retention-days: 14
 

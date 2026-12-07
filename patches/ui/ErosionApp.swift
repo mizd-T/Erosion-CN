@@ -83,7 +83,7 @@ struct ErosionApp: App {
                 }
 
                 print("")
-                print("[*] Erosion v\(AppInfo.appVersion) (\(build))")
+                print("[*] MicroHub · 微枢 v\(AppInfo.appVersion) (\(build))")
                 print(L("[*] 运行环境：\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)，设备标识符：\(machineName()) (\(buildNumber()))"))
                 if !isSupported() && !weOnADebugBuild {
                     Alertinator.shared.alert(
