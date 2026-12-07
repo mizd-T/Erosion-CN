@@ -32,6 +32,9 @@ jobs:
       - name: Apply full UI redesign
         run: |
           mkdir -p upstream/Erosion/UI/Redesign
+          mkdir -p upstream/Erosion/ThirdPartyLicenses
+          cp integration/licenses/MiniWatts-LICENSE.txt upstream/Erosion/ThirdPartyLicenses/MiniWatts-LICENSE.txt
+          cp integration/licenses/MiniWatts-NOTICE.txt upstream/Erosion/ThirdPartyLicenses/MiniWatts-NOTICE.txt
           cp integration/patches/GestaltView.swift upstream/Erosion/Tweaks/MobileGestalt/GestaltView.swift
           cp integration/patches/ui/ErosionDesignSystem.swift upstream/Erosion/UI/Redesign/ErosionDesignSystem.swift
           cp integration/patches/ui/ErosionApp.swift upstream/Erosion/ErosionApp.swift

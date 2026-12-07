@@ -4,10 +4,9 @@ import Combine
 import CoreFoundation
 import Darwin
 
-// Temperature discovery follows the MiniWatts HIDSensors approach.
-// MiniWatts is Apache-2.0; its NOTICE carries the MIT attribution for the
-// underlying ios-charging-monitor PMU/HID technique.
-// https://github.com/ResistanceTo/MiniWatts
+// Adapted and modified for Erosion-CN from MiniWatts' sensor discovery.
+// Upstream: https://github.com/ResistanceTo/MiniWatts (Apache-2.0).
+// Its NOTICE carries the MIT attribution for the underlying ios-charging-monitor technique.
 
 private struct ErosionRawTemperatureReading: Sendable {
     let name: String

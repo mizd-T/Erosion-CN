@@ -77,6 +77,12 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    LinkCreditCell(name: "MiniWatts", description: "设备温度传感器读取与分类方案参考（Apache-2.0）", url: "https://github.com/ResistanceTo/MiniWatts")
+                    NavigationLink {
+                        ErosionThirdPartyLicensesView()
+                    } label: {
+                        Label("第三方开源许可", systemImage: "doc.text")
+                    }
                     LinkCreditCell(name: "AppleFlow", description: "零 MitM 的 Apple 智能、PCC 与中文 Siri 极简分流方案 & 在线配置体检台", url: "https://github.com/Kianuni/AppleFlow")
                     LinkCreditCell(name: "WQGuard", description: "只读开源的 iOS 沙盒越权检测、侧载 IPA 审查与固件 CVE 防护工具", url: "https://github.com/Kianuni/WQGuard")
                     LinkCreditCell(name: "Camlo · 开幕", description: "免电脑自定义锁屏壁纸与视觉效果", url: "https://github.com/Kianuni/Camlo")
@@ -116,5 +122,53 @@ struct SettingsView: View {
         }
         .id(langMgr.refreshID)
         .environment(\.locale, langMgr.effectiveLocale)
+    }
+}
+
+
+struct ErosionThirdPartyLicensesView: View {
+    @State private var noticeText = "正在读取许可说明…"
+    @State private var licenseText = "正在读取许可文本…"
+
+    var body: some View {
+        List {
+            Section {
+                Text(noticeText)
+                    .font(.system(size: 11, design: .monospaced))
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            } header: {
+                HeaderLabel("MiniWatts 第三方归属说明", symbol: "doc.text")
+            }
+
+            Section {
+                Text(licenseText)
+                    .font(.system(size: 11, design: .monospaced))
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            } header: {
+                HeaderLabel("Apache License 2.0", symbol: "checkmark.seal")
+            } footer: {
+                Text("许可文件随应用资源一同分发。传感器读取适配代码已针对 Erosion-CN 修改。")
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("第三方开源许可")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear(perform: loadLicenses)
+    }
+
+    private func loadLicenses() {
+        noticeText = readResource("MiniWatts-NOTICE") ?? "未能读取 MiniWatts NOTICE 文件。"
+        licenseText = readResource("MiniWatts-LICENSE") ?? "未能读取 Apache-2.0 LICENSE 文件。"
+    }
+
+    private func readResource(_ name: String) -> String? {
+        guard let url = Bundle.main.url(
+            forResource: name,
+            withExtension: "txt",
+            subdirectory: "ThirdPartyLicenses"
+        ) else { return nil }
+        return try? String(contentsOf: url, encoding: .utf8)
     }
 }
