@@ -65,3 +65,5 @@ jobs:
           path: upstream/Erosion_*.ipa
           if-no-files-found: error
           retention-days: 14
+
+# build trigger: run the complete Erosion-CN integration build for the current feature set.
