@@ -1,5 +1,11 @@
 import SwiftUI
 
+enum ErosionMotion {
+    static let stateChange = Animation.snappy(duration: 0.24)
+    static let press = Animation.spring(response: 0.28, dampingFraction: 0.78)
+    static let sheet = Animation.spring(response: 0.34, dampingFraction: 0.88)
+}
+
 struct ConfirmButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
@@ -12,6 +18,8 @@ struct ConfirmButtonStyle: ButtonStyle {
             .padding(.horizontal, 16)
             .contentShape(Capsule())
             .modifier(ConfirmGlassButton(isEnabled: isEnabled))
+            .scaleEffect(configuration.isPressed ? 0.975 : 1)
+            .animation(ErosionMotion.press, value: configuration.isPressed)
     }
 }
 
@@ -26,6 +34,8 @@ struct ActionButtonStyle: ButtonStyle {
             .frame(minHeight: 44)
             .contentShape(Capsule())
             .modifier(ActionGlassButton(isEnabled: isEnabled))
+            .scaleEffect(configuration.isPressed ? 0.985 : 1)
+            .animation(ErosionMotion.press, value: configuration.isPressed)
     }
 }
 
