@@ -7,7 +7,10 @@ struct TweaksView: View {
         NavigationStack {
             List {
                 Section {
-                    ErosionFeatureCard("自定义锁屏壁纸", subtitle: "导入与管理壁纸包", symbol: "photo.on.rectangle.angled", tint: .purple) {
+                    ErosionFeatureCard("应用启动图", subtitle: "自定义已安装应用的 SplashBoard 启动画面", symbol: "app.badge", tint: .blue) {
+                        LaunchArtworkView()
+                    }
+                                        ErosionFeatureCard("自定义锁屏壁纸", subtitle: "导入与管理壁纸包", symbol: "photo.on.rectangle.angled", tint: .purple) {
                         PosterBoardView()
                     }
                     ErosionFeatureCard("拨号键盘美化", subtitle: "定制原生数字键盘", symbol: "circle.grid.3x3.fill", tint: .pink) {
@@ -60,7 +63,10 @@ struct TweaksView: View {
                 }
 
                 Section {
-                    ErosionFeatureCard("[测试] 电池与温控遥测", subtitle: "查看电源状态与温度数据", symbol: "thermometer.medium", tint: .pink) {
+                    ErosionFeatureCard("实时电池温度", subtitle: "最高电池温度 · 折线图 / 圆盘 / 条形", symbol: "thermometer.high", tint: .blue) {
+                        BatteryTemperatureMonitorView()
+                    }
+                                        ErosionFeatureCard("[测试] 电池与温控遥测", subtitle: "查看电源状态与温度数据", symbol: "thermometer.medium", tint: .pink) {
                         PowerTelemetryView()
                     }
                     ErosionFeatureCard("[测试] 崩溃与后台分析", subtitle: "检查 Crash 与 Jetsam 记录", symbol: "waveform.path.ecg", tint: .blue) {

@@ -62,6 +62,7 @@ struct ErosionApp: App {
                     .tag(2)
             }
             .tabViewStyle(.automatic)
+            .tint(.blue)
             .id(langMgr.refreshID)
             .environment(\.locale, langMgr.effectiveLocale)
             .environmentObject(mgr)

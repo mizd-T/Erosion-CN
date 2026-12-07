@@ -121,9 +121,15 @@ struct GestaltView: View {
         Binding(
             get: { store.isEnabled([MGKey.island]) },
             set: { enabled in
-                store.mgKeyBinding([MGKey.island]).wrappedValue = enabled
-                if enabled && mgIslandSubtypeOverride == nil && !isDynamIslandHD() {
-                    setDynamicIslandSubtype(2868, label: "iPhone 16 / 17 Pro Max (2868)")
+                if enabled {
+                    if mgIslandSubtypeOverride == nil {
+                        // The requested default preset is iPhone 17 Pro Max.
+                        setDynamicIslandSubtype(2868, label: "iPhone 17 Pro Max (2868)")
+                    } else {
+                        store.mgKeyBinding([MGKey.island]).wrappedValue = true
+                    }
+                } else {
+                    store.mgKeyBinding([MGKey.island]).wrappedValue = false
                 }
             }
         )
@@ -278,11 +284,11 @@ struct GestaltView: View {
                     PlainToggle(L("启用灵动岛"), minVrs: 19.0, isOn: dynamicIslandToggleBinding)
                     Menu {
                         Button("Original") { restoreOriginalDynamicIsland() }
+                        Button("iPhone 17 Pro Max (2868) · 默认") {
+                            setDynamicIslandSubtype(2868, label: "iPhone 17 Pro Max (2868)")
+                        }
                         Button("iPhone 16 Pro Max (2868)") {
                             setDynamicIslandSubtype(2868, label: "iPhone 16 Pro Max (2868)")
-                        }
-                        Button("iPhone 17 Pro Max (2868)") {
-                            setDynamicIslandSubtype(2868, label: "iPhone 17 Pro Max (2868)")
                         }
                         Button("iPhone 18 Pro Max (2670 · 实验)") {
                             setDynamicIslandSubtype(2670, label: "iPhone 18 Pro Max (2670 · 实验)")

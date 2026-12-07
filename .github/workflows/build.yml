@@ -47,6 +47,10 @@ jobs:
           cp integration/patches/ui/TextFieldBackground.swift upstream/Erosion/UI/Interactions/TextFieldBackground.swift
           cp integration/patches/ui/ToolbarLabel.swift upstream/Erosion/UI/Interactions/ToolbarLabel.swift
           cp integration/patches/ui/CompactAlert.swift upstream/Erosion/UI/Alerts/CompactAlert.swift
+          cp integration/patches/ui/ModelIdentityRestoreView.swift upstream/Erosion/App/ModelIdentityRestoreView.swift
+          cp integration/patches/ui/MGConfigurationProfilesView.swift upstream/Erosion/App/MGConfigurationProfilesView.swift
+          cp integration/patches/ui/LaunchArtworkModule.swift upstream/Erosion/Tweaks/LaunchArtworkModule.swift
+          cp integration/patches/ui/BatteryTemperatureMonitor.swift upstream/Erosion/Tweaks/Diagnostics/BatteryTemperatureMonitor.swift
 
       - name: Build unsigned IPA
         working-directory: upstream

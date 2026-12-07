@@ -104,6 +104,23 @@ struct ContentView: View {
                 }
 
                 Section {
+                    NavigationLink {
+                        ModelIdentityRestoreView()
+                    } label: {
+                        Label("恢复默认机型", systemImage: "iphone.gen3")
+                    }
+                    NavigationLink {
+                        MGConfigurationProfilesView()
+                    } label: {
+                        Label("配置方案", systemImage: "square.stack.3d.up")
+                    }
+                } header: {
+                    Text("设备快捷操作")
+                } footer: {
+                    Text("恢复默认机型只重置设备身份与屏幕 subtype；配置方案可以保存并调用完整 MobileGestalt 状态。")
+                }
+
+                Section {
                     Button {
                         mgr.shouldRespring = true
                     } label: {

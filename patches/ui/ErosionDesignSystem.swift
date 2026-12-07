@@ -3,7 +3,7 @@ import SwiftUI
 /// A restrained, adaptive design language built on the platform's own materials,
 /// typography and controls. Liquid Glass is reserved for interactive chrome.
 enum ErosionTheme {
-    static let accent = Color.accentColor
+    static let accent = Color(uiColor: .systemBlue)
     static let canvas = Color(uiColor: .systemGroupedBackground)
     static let surface = Color(uiColor: .secondarySystemGroupedBackground)
     static let secondarySurface = Color(uiColor: .tertiarySystemGroupedBackground)
