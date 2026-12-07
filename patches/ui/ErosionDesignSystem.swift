@@ -168,7 +168,6 @@ struct ErosionFeatureCard<Destination: View>: View {
                     .accessibilityHidden(true)
             }
         }
-        .buttonStyle(.plain)
     }
 }
 
