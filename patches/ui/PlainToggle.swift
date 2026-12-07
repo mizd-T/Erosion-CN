@@ -15,7 +15,17 @@ struct PlainToggle: View {
     var maxVrs: Double
     @Binding var isOn: Bool
 
-    public init(_ text: String, subtitle: String = "", icon: String = "", infoType: ToggleInfoType = .none, infoTitle: String = "提示说明", infoMessage: String = "", minVrs: Double = 0.0, maxVrs: Double = 100.0, isOn: Binding<Bool>) {
+    public init(
+        _ text: String,
+        subtitle: String = "",
+        icon: String = "",
+        infoType: ToggleInfoType = .none,
+        infoTitle: String = "提示说明",
+        infoMessage: String = "",
+        minVrs: Double = 0.0,
+        maxVrs: Double = 100.0,
+        isOn: Binding<Bool>
+    ) {
         self.text = text
         self.subtitle = subtitle
         self.icon = icon
@@ -30,40 +40,48 @@ struct PlainToggle: View {
     public var body: some View {
         if doubleSysVrs() >= minVrs && doubleSysVrs() <= maxVrs {
             Toggle(isOn: $isOn) {
-                HStack(spacing: 9) {
+                HStack(alignment: .center, spacing: 10) {
                     if !icon.isEmpty {
                         Image(systemName: icon)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(ErosionTheme.accent)
-                            .frame(width: 25, height: 25)
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 24)
+                            .accessibilityHidden(true)
                     }
-                    VStack(alignment: .leading, spacing: 3) {
+
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(text.loc)
-                            .font(.subheadline.weight(.medium))
+                            .font(.body)
                             .foregroundStyle(.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+
                         if !subtitle.isEmpty {
                             Text(subtitle.loc)
-                                .font(.caption)
+                                .font(.footnote)
                                 .foregroundStyle(infoType == .warning ? Color.orange : Color.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+
                     if infoType == .info || infoType == .warning {
                         Button {
                             Alertinator.shared.alert(title: infoTitle, body: infoMessage)
                         } label: {
                             Image(systemName: infoType == .info ? "info.circle" : "exclamationmark.triangle")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(infoType == .warning ? Color.orange : ErosionTheme.accent)
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(infoType == .warning ? Color.orange : Color.accentColor)
+                                .frame(width: 40, height: 44)
+                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
-                        .padding(.trailing, 4)
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(infoType == .info ? "查看说明" : "查看风险说明")
                     }
                 }
+                .frame(minHeight: 48)
             }
-            .tint(ErosionTheme.accent)
-            .padding(.vertical, 3)
+            .tint(.accentColor)
+            .accessibilityHint(subtitle.loc)
         }
     }
 }
