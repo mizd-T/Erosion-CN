@@ -1188,7 +1188,7 @@ private final class NetworkDiagnosticsModel: ObservableObject {
     private var pathMonitor: NWPathMonitor?
     private var testTask: Task<Void, Never>?
 
-    private let testHost = "speed.cloudflare.com"
+    private let testHost = "media.githubusercontent.com"
 
     func startMonitoring() {
         guard pathMonitor == nil else { return }
@@ -1266,7 +1266,7 @@ private final class NetworkDiagnosticsModel: ObservableObject {
             }
 
             do {
-                let responseMilliseconds = try await Self.measureHTTPSResponse(host: testHost)
+                let responseMilliseconds = try await Self.measureHTTPSResponse()
                 try Task.checkCancellation()
                 responseText = String(format: "%.0f ms", responseMilliseconds)
             } catch is CancellationError {
@@ -1278,7 +1278,7 @@ private final class NetworkDiagnosticsModel: ObservableObject {
             }
 
             do {
-                let speed = try await Self.measureDownloadSpeed(host: testHost)
+                let speed = try await Self.measureDownloadSpeed()
                 try Task.checkCancellation()
                 downloadText = String(format: "%.2f Mbps", speed)
             } catch is CancellationError {
@@ -1335,9 +1335,8 @@ private final class NetworkDiagnosticsModel: ObservableObject {
         }
     }
 
-    /// Measures a tiny HTTPS response, including DNS, transport, TLS and server response.
-    /// It is intentionally not labelled as ICMP ping.
-    private static func measureHTTPSResponse(host: String) async throws -> Double {
+    /// Measures the full response time for a small public HTTPS sample, not ICMP ping.
+    private static func measureHTTPSResponse() async throws -> Double {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 12
         configuration.timeoutIntervalForResource = 15
@@ -1345,7 +1344,7 @@ private final class NetworkDiagnosticsModel: ObservableObject {
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
 
-        let url = makeTestURL(host: host, byteCount: 1)
+        let url = testResourceURL(fileName: "128KB.bin")
         let start = ProcessInfo.processInfo.systemUptime
         let (data, response) = try await session.data(from: url)
         let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1000
@@ -1367,9 +1366,9 @@ private final class NetworkDiagnosticsModel: ObservableObject {
         return elapsed
     }
 
-    /// Downloads a fixed 3 MB payload. The measured rate is an app-level estimate,
+    /// Downloads a fixed 4 MB public sample. The rate is an app-level estimate,
     /// not the carrier's advertised line rate.
-    private static func measureDownloadSpeed(host: String) async throws -> Double {
+    private static func measureDownloadSpeed() async throws -> Double {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 15
         configuration.timeoutIntervalForResource = 25
@@ -1377,7 +1376,7 @@ private final class NetworkDiagnosticsModel: ObservableObject {
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
 
-        let url = makeTestURL(host: host, byteCount: 3_000_000)
+        let url = testResourceURL(fileName: "4MB.bin")
         let start = ProcessInfo.processInfo.systemUptime
         let (data, response) = try await session.data(from: url)
         let elapsed = ProcessInfo.processInfo.systemUptime - start
@@ -1400,16 +1399,8 @@ private final class NetworkDiagnosticsModel: ObservableObject {
         return Double(data.count) * 8 / elapsed / 1_000_000
     }
 
-    private static func makeTestURL(host: String, byteCount: Int) -> URL {
-        var components = URLComponents()
-        components.scheme = "https"
-        components.host = host
-        components.path = "/__down"
-        components.queryItems = [
-            URLQueryItem(name: "bytes", value: String(byteCount)),
-            URLQueryItem(name: "cacheBust", value: UUID().uuidString)
-        ]
-        return components.url!
+    private static func testResourceURL(fileName: String) -> URL {
+        URL(string: "https://media.githubusercontent.com/media/inventer-dev/speed-test-files/main/\(fileName)")!
     }
 }
 
@@ -1520,13 +1511,13 @@ private struct NetworkDiagnosticsToolView: View {
                         title: "HTTPS 响应",
                         value: model.responseText,
                         symbol: "timer",
-                        footnote: "含连接、TLS 与服务器响应"
+                        footnote: "完成 128 KB HTTPS 样本请求"
                     )
                     NetworkMetricCard(
                         title: "下载速度",
                         value: model.downloadText,
                         symbol: "arrow.down.circle",
-                        footnote: "约 3 MB 下载样本"
+                        footnote: "GitHub CDN · 4 MB 样本"
                     )
                 }
 
@@ -1560,7 +1551,7 @@ private struct NetworkDiagnosticsToolView: View {
 
                 ErosionNoticeCard(
                     title: "测试说明",
-                    message: "DNS 结果可能受到系统缓存影响；HTTPS 响应时间不是 ICMP Ping。下载测速会使用约 3 MB 流量，结果仅代表当前网络与测试服务器之间的应用层表现。",
+                    message: "DNS 结果可能受到系统缓存影响；HTTPS 响应是完成 128 KB 样本请求的总耗时，不是 ICMP Ping。下载测速会从 GitHub CDN 下载约 4 MB 样本；结果受 CDN 路由、代理和当前网络负载影响。测试仅在你主动点击后进行，不上传本机测量结果。",
                     symbol: "info.circle"
                 )
             }
