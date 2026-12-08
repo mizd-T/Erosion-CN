@@ -205,7 +205,8 @@ private struct ToolPrimaryButton: View {
                     .animation(.easeInOut(duration: 0.2), value: title)
             } icon: {
                 Image(systemName: symbol)
-                    .symbolEffect(.replace, value: symbol)
+                    .contentTransition(.symbolEffect(.replace))
+                    .animation(.snappy(duration: 0.22), value: symbol)
             }
             .font(.body.weight(.semibold))
             .frame(maxWidth: .infinity)
