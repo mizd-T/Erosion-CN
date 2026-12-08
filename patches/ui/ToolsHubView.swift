@@ -1864,38 +1864,37 @@ private struct SensorVectorRow: View {
     let values: (x: Double, y: Double, z: Double)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .font(.subheadline.weight(.medium))
-            HStack(spacing: 8) {
+                .font(.headline)
+
+            HStack(spacing: 0) {
                 component("X", value: values.x)
+                Divider().frame(height: 42)
                 component("Y", value: values.y)
+                Divider().frame(height: 42)
                 component("Z", value: values.z)
             }
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 6)
     }
 
     private func component(_ axis: String, value: Double) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(spacing: 4) {
             Text(axis)
-                .font(.caption2.weight(.medium))
+                .font(.caption)
                 .foregroundStyle(.secondary)
             Text(String(format: "%+.3f", value))
-                .font(.system(.footnote, design: .rounded, weight: .semibold))
-                .monospacedDigit()
+                .font(.body.monospacedDigit())
                 .lineLimit(1)
                 .minimumScaleFactor(0.72)
             Text(unit)
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(9)
-        .background(
-            Color(uiColor: .tertiarySystemGroupedBackground),
-            in: RoundedRectangle(cornerRadius: 11, style: .continuous)
-        )
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 4)
+        .accessibilityElement(children: .combine)
     }
 }
 

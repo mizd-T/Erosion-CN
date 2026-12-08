@@ -114,6 +114,7 @@ struct SettingsView: View {
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.large)
         }
+        .tint(ErosionTheme.accent)
         .id(langMgr.refreshID)
         .environment(\.locale, langMgr.effectiveLocale)
     }

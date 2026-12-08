@@ -79,8 +79,25 @@ struct ContentView: View {
 
                 Section {
                     ErosionDeviceStatusCard()
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+
+                    NavigationLink {
+                        BatteryTemperatureMonitorView()
+                    } label: {
+                        Label("设备温度监控", systemImage: "thermometer.medium")
+                    }
+
+                    NavigationLink {
+                        ErosionPerformanceMonitorView()
+                    } label: {
+                        Label("性能监控", systemImage: "speedometer")
+                    }
+
+                    NavigationLink {
+                        ErosionDeviceHealthView()
+                    } label: {
+                        Label("设备健康评估", systemImage: "heart.text.square")
+                    }
                 } header: {
                     Text("设备监控")
                 } footer: {

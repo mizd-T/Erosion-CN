@@ -33,28 +33,6 @@ struct FMRootView: View {
         NavigationStack {
             List {
                 Section {
-                    Button {
-                        showGoToPath = true
-                    } label: {
-                        Label {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("路径直达")
-                                    .font(.body.weight(.medium))
-                                Text("输入绝对路径，按需申请只读或写入访问权限")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                            }
-                        } icon: {
-                            Image(systemName: "arrow.right.to.line")
-                                .font(.system(size: 18, weight: .medium))
-                                .foregroundStyle(.tint)
-                        }
-                    }
-                } header: {
-                    Text("快速操作")
-                }
-
-                Section {
                     ErosionFeatureCard("开屏广告缓存锁定", subtitle: "应用广告缓存控制", symbol: "lock.shield.fill", tint: .orange) {
                         AdCacheBlockerView()
                     }

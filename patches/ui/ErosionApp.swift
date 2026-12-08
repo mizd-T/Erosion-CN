@@ -74,7 +74,8 @@ struct ErosionApp: App {
                     .tag(4)
             }
             .tabViewStyle(.automatic)
-            .tint(.blue)
+            .tint(ErosionTheme.accent)
+            .toolbarBackground(.visible, for: .tabBar)
             .id(langMgr.refreshID)
             .environment(\.locale, langMgr.effectiveLocale)
             .environmentObject(mgr)
