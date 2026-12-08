@@ -583,6 +583,7 @@ private struct DecibelMeterView: View {
                 Text(message)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .erosionContentAnimation(for: message)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .lineLimit(2)
             }
@@ -871,6 +872,7 @@ private struct AltimeterToolView: View {
                         .font(.system(size: 58, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .contentTransition(.numericText())
+                        .animation(.easeOut(duration: 0.16), value: model.currentAltitude ?? 0)
                         .minimumScaleFactor(0.6)
                         .lineLimit(1)
                     Text("m")
@@ -1048,7 +1050,7 @@ private struct GForceToolView: View {
             VStack(spacing: 9) {
                 HStack { Label("合加速度", systemImage: "gyroscope").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary); Spacer(); ErosionTag(title: model.isAvailable ? "传感器正常" : "不可用", symbol: "sensor") }
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(String(format: "%.3f", model.totalG)).font(.system(size: 62, weight: .bold, design: .rounded)).monospacedDigit().contentTransition(.numericText()).minimumScaleFactor(0.6).lineLimit(1)
+                    Text(String(format: "%.3f", model.totalG)).font(.system(size: 62, weight: .bold, design: .rounded)).monospacedDigit().contentTransition(.numericText()).animation(.easeOut(duration: 0.16), value: model.totalG).minimumScaleFactor(0.6).lineLimit(1)
                     Text("G").font(.title2.weight(.semibold)).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity)
                 Gauge(value: min(4, max(0, model.totalG)), in: 0...4) {}.gaugeStyle(.linearCapacity).tint(.blue)
@@ -1061,7 +1063,7 @@ private struct GForceToolView: View {
             }
             ToolStatusLine(title: model.isAvailable ? "实时运动数据" : "等待传感器", detail: "已扣除重力分量", active: model.isAvailable)
             Text("手机静止时读数应接近 0 G。移动或晃动设备时，数值会随三轴加速度变化。").font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-            if let message = model.message { Text(message).font(.footnote).foregroundStyle(.secondary) }
+            if let message = model.message { Text(message).font(.footnote).foregroundStyle(.secondary).erosionContentAnimation(for: message) }
             Spacer(minLength: 0)
         }.padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 8).modifier(ToolCanvas())
             .navigationTitle("G 值计").navigationBarTitleDisplayMode(.inline).onAppear { model.start() }.onDisappear { model.stop() }
@@ -1092,9 +1094,9 @@ private struct LevelToolView: View {
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }.frame(height: 258)
                 HStack(spacing: 0) {
-                    VStack(spacing: 4) { Text(String(format: "%+.1f°", model.rollDegrees)).font(.system(.title, design: .rounded, weight: .bold)).monospacedDigit().contentTransition(.numericText()); Text("左右倾斜").font(.caption).foregroundStyle(.secondary) }.frame(maxWidth: .infinity)
+                    VStack(spacing: 4) { Text(String(format: "%+.1f°", model.rollDegrees)).font(.system(.title, design: .rounded, weight: .bold)).monospacedDigit().contentTransition(.numericText()).animation(.easeOut(duration: 0.16), value: model.rollDegrees); Text("左右倾斜").font(.caption).foregroundStyle(.secondary) }.frame(maxWidth: .infinity)
                     Rectangle().fill(Color.secondary.opacity(0.18)).frame(width: 1, height: 42)
-                    VStack(spacing: 4) { Text(String(format: "%+.1f°", model.pitchDegrees)).font(.system(.title, design: .rounded, weight: .bold)).monospacedDigit().contentTransition(.numericText()); Text("前后倾斜").font(.caption).foregroundStyle(.secondary) }.frame(maxWidth: .infinity)
+                    VStack(spacing: 4) { Text(String(format: "%+.1f°", model.pitchDegrees)).font(.system(.title, design: .rounded, weight: .bold)).monospacedDigit().contentTransition(.numericText()).animation(.easeOut(duration: 0.16), value: model.pitchDegrees); Text("前后倾斜").font(.caption).foregroundStyle(.secondary) }.frame(maxWidth: .infinity)
                 }
             }.padding(16).background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             ToolStatusLine(title: isLevel ? "设备处于水平状态" : "请微调设备位置", detail: "目标角度 0.0°", active: isLevel)
@@ -1154,8 +1156,8 @@ private struct CompassToolView: View {
                     Circle().fill(Color.primary.opacity(0.65)).frame(width: 7, height: 7)
                 }.frame(maxWidth: .infinity).frame(height: 230)
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(String(format: "%.0f°", model.heading)).font(.system(size: 54, weight: .bold, design: .rounded)).monospacedDigit().contentTransition(.numericText())
-                    Text(direction).font(.title3.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(String(format: "%.0f°", model.heading)).font(.system(size: 54, weight: .bold, design: .rounded)).monospacedDigit().contentTransition(.numericText()).animation(.easeOut(duration: 0.16), value: model.heading)
+                    Text(direction).erosionContentAnimation(for: direction).font(.title3.weight(.semibold)).foregroundStyle(.secondary)
                 }
             }.padding(16).background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             HStack(spacing: 12) {
