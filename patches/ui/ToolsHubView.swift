@@ -129,7 +129,7 @@ private struct ToolStatusLine: View {
     var active = true
     var body: some View {
         HStack(spacing: 8) {
-            Circle().fill(active ? .green : .secondary).frame(width: 7, height: 7)
+            Circle().fill(active ? Color.green : Color.secondary).frame(width: 7, height: 7)
             Text(title).font(.subheadline.weight(.medium))
             Spacer(minLength: 4)
             Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
