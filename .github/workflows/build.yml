@@ -124,13 +124,19 @@ jobs:
         run: |
           chmod +x ipabuild.sh
           ./ipabuild.sh
-          mv Erosion_v1.1.9_Bilingual.ipa MicroHub_v1.1.9.ipa
+          IPA_FILE="$(find . -maxdepth 1 -type f -name 'Erosion_*_Bilingual.ipa' -print -quit)"
+          if [ -z "$IPA_FILE" ]; then
+            echo "No IPA was produced by ipabuild.sh"
+            exit 1
+          fi
+          mv "$IPA_FILE" MicroHub_v1.1.9.ipa
+          test -s MicroHub_v1.1.9.ipa
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: MicroHub-v1.1.9-IPA
-          path: upstream/MicroHub_v1.1.8.ipa
+          path: upstream/MicroHub_v1.1.9.ipa
           if-no-files-found: error
           retention-days: 14
 
