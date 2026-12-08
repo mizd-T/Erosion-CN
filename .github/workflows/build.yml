@@ -130,7 +130,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: MicroHub-v1.1.2-IPA
-          path: upstream/MicroHub_v1.1.1.ipa
+          path: upstream/MicroHub_v1.1.2.ipa
           if-no-files-found: error
           retention-days: 14
 
