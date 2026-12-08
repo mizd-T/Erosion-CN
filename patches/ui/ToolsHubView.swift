@@ -134,6 +134,7 @@ private final class DecibelMeterModel: ObservableObject {
     }
 
     private func startEngine() {
+        guard !isRunning else { return }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.record, mode: .measurement, options: [.duckOthers])
@@ -141,32 +142,37 @@ private final class DecibelMeterModel: ObservableObject {
 
             let input = engine.inputNode
             let format = input.outputFormat(forBus: 0)
-            guard format.channelCount > 0 else {
-                message = "当前没有可用的麦克风输入。"
+            guard format.channelCount > 0, format.sampleRate > 0 else {
+                message = "当前没有可用的麦克风输入格式。"
+                try? session.setActive(false, options: .notifyOthersOnDeactivation)
                 return
             }
 
-            input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+            if tapInstalled {
+                input.removeTap(onBus: 0)
+                tapInstalled = false
+            }
+            input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, _ in
                 guard let channel = buffer.floatChannelData?[0] else { return }
                 let count = Int(buffer.frameLength)
                 guard count > 0 else { return }
 
                 var sum: Double = 0
-                var peak: Float = 0
+                var peak: Double = 0
                 for index in 0..<count {
-                    let sample = channel[index]
-                    let value = Double(sample)
-                    sum += value * value
+                    let sample = Double(channel[index])
+                    guard sample.isFinite else { continue }
+                    sum += sample * sample
                     peak = max(peak, abs(sample))
                 }
                 let rms = sqrt(sum / Double(count))
-                let db = max(-60, 20 * log10(max(rms, 0.000001)))
-                let peakDB = max(-60, 20 * log10(max(Double(peak), 0.000001)))
+                let db = max(-60, min(0, 20 * log10(max(rms, 0.000001))))
+                let peakDB = max(-60, min(0, 20 * log10(max(peak, 0.000001))))
 
                 DispatchQueue.main.async {
-                    guard let self, self.isRunning || self.tapInstalled else { return }
-                    self.levelDBFS = db
-                    self.peakDBFS = max(self.peakDBFS - 0.8, peakDB)
+                    guard let self, self.isRunning else { return }
+                    self.levelDBFS = db.isFinite ? db : -60
+                    self.peakDBFS = max(self.peakDBFS - 0.5, peakDB.isFinite ? peakDB : -60)
                 }
             }
             tapInstalled = true
@@ -185,6 +191,7 @@ private final class DecibelMeterModel: ObservableObject {
             tapInstalled = false
         }
         if engine.isRunning { engine.stop() }
+        engine.reset()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         isRunning = false
         levelDBFS = -60
@@ -195,6 +202,7 @@ private final class DecibelMeterModel: ObservableObject {
         if engine.isRunning { engine.stop() }
     }
 }
+
 
 private struct DecibelMeterView: View {
     @StateObject private var model = DecibelMeterModel()
@@ -212,7 +220,7 @@ private struct DecibelMeterView: View {
                             .font(.system(size: 54, weight: .semibold, design: .rounded))
                             .monospacedDigit()
                             .contentTransition(.numericText())
-                        Text("dBFS · 相对电平")
+                        Text("dBFS · 麦克风相对电平")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -284,18 +292,29 @@ private final class AltimeterToolModel: ObservableObject {
             return
         }
         message = nil
+        isRunning = true
         altimeter.startRelativeAltitudeUpdates(to: .main) { [weak self] data, error in
             Task { @MainActor in
                 guard let self else { return }
                 if let error {
-                    self.message = "读取气压计失败：\(error.localizedDescription)"
+                    self.altimeter.stopRelativeAltitudeUpdates()
                     self.isRunning = false
+                    self.message = "读取气压计失败：\(error.localizedDescription)"
                     return
                 }
-                guard let data else { return }
-                self.relativeAltitude = data.relativeAltitude.doubleValue
-                self.pressureHPA = data.pressure.doubleValue * 10
-                self.isRunning = true
+                guard let data else {
+                    self.message = "传感器暂未返回数据，请稍后重试。"
+                    return
+                }
+                let altitude = data.relativeAltitude.doubleValue
+                let pressure = data.pressure.doubleValue * 10.0
+                guard altitude.isFinite, pressure.isFinite, pressure > 0 else {
+                    self.message = "传感器返回了无效数据，正在等待下一次读数。"
+                    return
+                }
+                self.relativeAltitude = altitude
+                self.pressureHPA = pressure
+                self.message = nil
             }
         }
     }
@@ -307,6 +326,7 @@ private final class AltimeterToolModel: ObservableObject {
 
     deinit { altimeter.stopRelativeAltitudeUpdates() }
 }
+
 
 private struct AltimeterToolView: View {
     @StateObject private var model = AltimeterToolModel()
@@ -373,52 +393,64 @@ private final class MotionToolsModel: ObservableObject {
     @Published private(set) var rollDegrees: Double = 0
     @Published private(set) var pitchDegrees: Double = 0
     @Published private(set) var isAvailable = false
+    @Published private(set) var message: String?
     private let manager = CMMotionManager()
-    private var timer: Timer?
 
     func start() {
-        guard timer == nil else { return }
+        guard !manager.isDeviceMotionActive else { return }
         guard manager.isDeviceMotionAvailable else {
             isAvailable = false
+            message = "当前设备无法提供姿态传感器数据。"
             return
         }
         isAvailable = true
+        message = nil
         manager.deviceMotionUpdateInterval = 1.0 / 30.0
-        manager.startDeviceMotionUpdates()
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
-            self?.sample()
+        manager.startDeviceMotionUpdates(using: .xArbitraryCorrectedZVertical, to: .main) { [weak self] motion, error in
+            Task { @MainActor in
+                guard let self else { return }
+                if let error {
+                    self.message = "读取运动传感器失败：\(error.localizedDescription)"
+                    self.stop()
+                    return
+                }
+                guard let motion else { return }
+                self.update(with: motion)
+            }
         }
-        sample()
     }
 
-    private func sample() {
-        guard let motion = manager.deviceMotion else { return }
-        let gx = motion.gravity.x + motion.userAcceleration.x
-        let gy = motion.gravity.y + motion.userAcceleration.y
-        let gz = motion.gravity.z + motion.userAcceleration.z
+    private func update(with motion: CMDeviceMotion) {
+        let gravity = motion.gravity
+        let acceleration = motion.userAcceleration
+        let gx = gravity.x + acceleration.x
+        let gy = gravity.y + acceleration.y
+        let gz = gravity.z + acceleration.z
 
         xG = gx
         yG = gy
         zG = gz
         totalG = sqrt(gx * gx + gy * gy + gz * gz)
-        rollDegrees = atan2(motion.gravity.y, motion.gravity.z) * 180 / .pi
+
+        // Treat face-up and face-down resting positions as level.
+        rollDegrees = atan2(gravity.y, abs(gravity.z)) * 180 / .pi
         pitchDegrees = atan2(
-            -motion.gravity.x,
-            sqrt(motion.gravity.y * motion.gravity.y + motion.gravity.z * motion.gravity.z)
+            -gravity.x,
+            sqrt(gravity.y * gravity.y + gravity.z * gravity.z)
         ) * 180 / .pi
+        if !rollDegrees.isFinite { rollDegrees = 0 }
+        if !pitchDegrees.isFinite { pitchDegrees = 0 }
     }
 
     func stop() {
-        timer?.invalidate()
-        timer = nil
         manager.stopDeviceMotionUpdates()
     }
 
     deinit {
-        timer?.invalidate()
         manager.stopDeviceMotionUpdates()
     }
 }
+
 
 private struct GForceToolView: View {
     @StateObject private var model = MotionToolsModel()
@@ -513,7 +545,7 @@ private struct LevelToolView: View {
                             .frame(width: 16, height: 16)
                             .offset(
                                 x: CGFloat(max(-1, min(1, model.rollDegrees / 45))) * 88,
-                                y: CGFloat(max(-1, min(1, model.pitchDegrees / 45))) * 88
+                                y: -CGFloat(max(-1, min(1, model.pitchDegrees / 45))) * 88
                             )
                         Image(systemName: "iphone")
                             .font(.system(size: 24, weight: .medium))
