@@ -207,8 +207,16 @@ private final class DecibelMeterModel: ObservableObject {
 private struct DecibelMeterView: View {
     @StateObject private var model = DecibelMeterModel()
 
+    private var levelPercent: Double {
+        min(100, max(0, (model.levelDBFS + 60) / 60 * 100))
+    }
+
+    private var peakPercent: Double {
+        min(100, max(0, (model.peakDBFS + 60) / 60 * 100))
+    }
+
     private var meterProgress: Double {
-        min(1, max(0, (model.levelDBFS + 60) / 60))
+        levelPercent / 100
     }
 
     var body: some View {
@@ -216,11 +224,11 @@ private struct DecibelMeterView: View {
             Section {
                 VStack(spacing: 18) {
                     VStack(spacing: 5) {
-                        Text(String(format: "%.1f", model.levelDBFS))
+                        Text(String(format: "%.0f%%", levelPercent))
                             .font(.system(size: 54, weight: .semibold, design: .rounded))
                             .monospacedDigit()
                             .contentTransition(.numericText())
-                        Text("dBFS · 麦克风相对电平")
+                        Text("相对音量")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -232,14 +240,13 @@ private struct DecibelMeterView: View {
                         .scaleEffect(x: 1, y: 1.8, anchor: .center)
 
                     HStack {
-                        Text("低")
+                        Text("安静")
                         Spacer()
-                        Text("峰值")
+                        Text("峰值 \(Int(peakPercent.rounded()))%")
                             .foregroundStyle(.secondary)
-                        Text(String(format: "%.1f dBFS", model.peakDBFS))
                             .monospacedDigit()
                         Spacer()
-                        Text("高")
+                        Text("响亮")
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -265,7 +272,7 @@ private struct DecibelMeterView: View {
             } header: {
                 Text("实时音量")
             } footer: {
-                Text("仅在开始测量后启用麦克风。数值为相对电平 dBFS，受麦克风增益和设备型号影响，不等同于校准后的环境声压 dBA。音频只在本机实时分析，不保存录音。")
+                Text("仅在开始测量后启用麦克风。界面显示 0–100 的相对音量刻度，受麦克风增益和设备型号影响，不等同于经过校准的环境声压 dBA。音频只在本机实时分析，不保存录音。")
             }
         }
         .listStyle(.insetGrouped)
@@ -284,6 +291,7 @@ private final class AltimeterToolModel: ObservableObject {
     @Published private(set) var isRunning = false
     @Published private(set) var message: String?
     private let altimeter = CMAltimeter()
+    private var activeSessionID: UUID?
 
     func start() {
         guard !isRunning else { return }
@@ -291,27 +299,50 @@ private final class AltimeterToolModel: ObservableObject {
             message = "此设备暂不支持气压高度测量。"
             return
         }
+
+        switch CMAltimeter.authorizationStatus() {
+        case .denied:
+            message = "运动与健身权限已关闭。请前往系统设置，允许 MicroHub 访问运动与健身数据。"
+            return
+        case .restricted:
+            message = "此设备上的运动与健身访问受到限制，无法读取气压计。"
+            return
+        case .notDetermined, .authorized:
+            break
+        @unknown default:
+            message = "无法确认运动传感器权限状态。"
+            return
+        }
+
         message = nil
         isRunning = true
+        let sessionID = UUID()
+        activeSessionID = sessionID
+
         altimeter.startRelativeAltitudeUpdates(to: .main) { [weak self] data, error in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self,
+                      self.activeSessionID == sessionID,
+                      self.isRunning else { return }
+
                 if let error {
-                    self.altimeter.stopRelativeAltitudeUpdates()
-                    self.isRunning = false
+                    self.stop()
                     self.message = "读取气压计失败：\(error.localizedDescription)"
                     return
                 }
+
                 guard let data else {
                     self.message = "传感器暂未返回数据，请稍后重试。"
                     return
                 }
+
                 let altitude = data.relativeAltitude.doubleValue
                 let pressure = data.pressure.doubleValue * 10.0
                 guard altitude.isFinite, pressure.isFinite, pressure > 0 else {
                     self.message = "传感器返回了无效数据，正在等待下一次读数。"
                     return
                 }
+
                 self.relativeAltitude = altitude
                 self.pressureHPA = pressure
                 self.message = nil
@@ -320,6 +351,7 @@ private final class AltimeterToolModel: ObservableObject {
     }
 
     func stop() {
+        activeSessionID = nil
         altimeter.stopRelativeAltitudeUpdates()
         isRunning = false
     }
@@ -386,15 +418,20 @@ private struct AltimeterToolView: View {
 
 @MainActor
 private final class MotionToolsModel: ObservableObject {
-    @Published private(set) var totalG: Double = 1
+    @Published private(set) var totalG: Double = 0
     @Published private(set) var xG: Double = 0
     @Published private(set) var yG: Double = 0
-    @Published private(set) var zG: Double = 1
+    @Published private(set) var zG: Double = 0
     @Published private(set) var rollDegrees: Double = 0
     @Published private(set) var pitchDegrees: Double = 0
     @Published private(set) var isAvailable = false
     @Published private(set) var message: String?
     private let manager = CMMotionManager()
+    private var smoothedX = 0.0
+    private var smoothedY = 0.0
+    private var smoothedZ = 0.0
+    private let smoothingFactor = 0.25
+    private let noiseFloor = 0.015
 
     func start() {
         guard !manager.isDeviceMotionActive else { return }
@@ -423,23 +460,35 @@ private final class MotionToolsModel: ObservableObject {
     private func update(with motion: CMDeviceMotion) {
         let gravity = motion.gravity
         let acceleration = motion.userAcceleration
-        let gx = gravity.x + acceleration.x
-        let gy = gravity.y + acceleration.y
-        let gz = gravity.z + acceleration.z
 
-        xG = gx
-        yG = gy
-        zG = gz
-        totalG = sqrt(gx * gx + gy * gy + gz * gz)
+        // userAcceleration is already gravity-compensated by Core Motion.
+        // Suppress tiny sensor noise, then smooth the three axes.
+        let rawX = abs(acceleration.x) < noiseFloor ? 0 : acceleration.x
+        let rawY = abs(acceleration.y) < noiseFloor ? 0 : acceleration.y
+        let rawZ = abs(acceleration.z) < noiseFloor ? 0 : acceleration.z
 
-        // Treat face-up and face-down resting positions as level.
-        rollDegrees = atan2(gravity.y, abs(gravity.z)) * 180 / .pi
-        pitchDegrees = atan2(
-            -gravity.x,
+        smoothedX += (rawX - smoothedX) * smoothingFactor
+        smoothedY += (rawY - smoothedY) * smoothingFactor
+        smoothedZ += (rawZ - smoothedZ) * smoothingFactor
+
+        xG = smoothedX
+        yG = smoothedY
+        zG = smoothedZ
+        totalG = sqrt(smoothedX * smoothedX + smoothedY * smoothedY + smoothedZ * smoothedZ)
+
+        // Device X is left/right and device Y is top/bottom in portrait.
+        // Keep the two axes separate so the level indicator cannot swap them.
+        rollDegrees = atan2(
+            gravity.x,
             sqrt(gravity.y * gravity.y + gravity.z * gravity.z)
         ) * 180 / .pi
-        if !rollDegrees.isFinite { rollDegrees = 0 }
-        if !pitchDegrees.isFinite { pitchDegrees = 0 }
+        pitchDegrees = atan2(
+            gravity.y,
+            sqrt(gravity.x * gravity.x + gravity.z * gravity.z)
+        ) * 180 / .pi
+
+        if !rollDegrees.isFinite || abs(rollDegrees) < 0.3 { rollDegrees = 0 }
+        if !pitchDegrees.isFinite || abs(pitchDegrees) < 0.3 { pitchDegrees = 0 }
     }
 
     func stop() {
@@ -467,7 +516,7 @@ private struct GForceToolView: View {
                         .padding(.top, 16)
 
                     Gauge(value: min(4, max(0, model.totalG)), in: 0...4) {
-                        Text("合加速度")
+                        Text("运动加速度")
                     } currentValueLabel: {
                         Text(String(format: "%.2f", model.totalG))
                             .monospacedDigit()
@@ -497,7 +546,7 @@ private struct GForceToolView: View {
             } header: {
                 Text("实时加速度")
             } footer: {
-                Text("静止平放时合加速度通常接近 1 G。这里将重力与设备运动加速度合并计算，数值会随设备方向和运动变化。")
+                Text("已扣除重力，仅显示设备自身的运动加速度。手机静止平放时应接近 0 G；轻微传感器噪声会经过滤波处理。")
             }
 
             if !model.isAvailable {
@@ -545,7 +594,7 @@ private struct LevelToolView: View {
                             .frame(width: 16, height: 16)
                             .offset(
                                 x: CGFloat(max(-1, min(1, model.rollDegrees / 45))) * 88,
-                                y: -CGFloat(max(-1, min(1, model.pitchDegrees / 45))) * 88
+                                y: CGFloat(max(-1, min(1, model.pitchDegrees / 45))) * 88
                             )
                         Image(systemName: "iphone")
                             .font(.system(size: 24, weight: .medium))
