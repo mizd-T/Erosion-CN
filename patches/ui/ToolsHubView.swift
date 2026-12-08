@@ -2034,7 +2034,7 @@ private struct ScreenColorTestView: View {
         ("蓝色", .blue),
         ("黄色", .yellow),
         ("青色", .cyan),
-        ("洋红", .magenta)
+        ("洋红", Color(red: 1, green: 0, blue: 1))
     ]
 
     var body: some View {
