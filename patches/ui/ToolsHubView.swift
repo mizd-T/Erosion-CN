@@ -61,6 +61,15 @@ struct ToolsHubView: View {
                     )
                 }
 
+                Section("网络") {
+                    toolLink(
+                        "网络诊断",
+                        subtitle: "检查连接状态、DNS、响应耗时和下载速度",
+                        symbol: "network",
+                        destination: NetworkDiagnosticsToolView()
+                    )
+                }
+
                 Section {
                     Label {
                         Text("测量结果取决于设备传感器和使用环境。分贝仪显示麦克风相对电平，并非经过专业校准的 dBA 声级计。")
@@ -116,7 +125,12 @@ private struct ToolMetricTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             Label(title, systemImage: symbol).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            Text(value).font(.system(.title3, design: .rounded, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+            Text(value)
+                .font(.system(.title3, design: .rounded, weight: .semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .erosionContentAnimation(for: value, duration: 0.16)
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(14)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -130,9 +144,15 @@ private struct ToolStatusLine: View {
     var body: some View {
         HStack(spacing: 8) {
             Circle().fill(active ? Color.green : Color.secondary).frame(width: 7, height: 7)
-            Text(title).font(.subheadline.weight(.medium))
+            Text(title)
+                .font(.subheadline.weight(.medium))
+                .erosionContentAnimation(for: title)
             Spacer(minLength: 4)
-            Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(detail)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .erosionContentAnimation(for: detail)
         }.padding(.horizontal, 14).padding(.vertical, 12)
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
     }
@@ -145,8 +165,14 @@ private struct ToolPrimaryButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Label(title, systemImage: symbol).font(.body.weight(.semibold))
-                .frame(maxWidth: .infinity).padding(.vertical, 13)
+            Label {
+                Text(title).erosionContentAnimation(for: title)
+            } icon: {
+                Image(systemName: symbol)
+            }
+            .font(.body.weight(.semibold))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 13)
         }.buttonStyle(.borderedProminent).tint(active ? .orange : .blue).controlSize(.large)
     }
 }
@@ -450,6 +476,7 @@ private struct DecibelMeterView: View {
                         .font(.system(size: 66, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .contentTransition(.numericText())
+                        .animation(.easeOut(duration: 0.16), value: primaryText)
                         .minimumScaleFactor(0.6)
                         .lineLimit(1)
                     Text(primaryUnit)
@@ -1139,5 +1166,412 @@ private struct CompassToolView: View {
             Spacer(minLength: 0)
         }.padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 8).modifier(ToolCanvas())
             .navigationTitle("指南针").navigationBarTitleDisplayMode(.inline).onAppear { model.start() }.onDisappear { model.stop() }
+    }
+}
+
+
+// MARK: - Network diagnostics
+
+@MainActor
+private final class NetworkDiagnosticsModel: ObservableObject {
+    @Published private(set) var connectionText = "正在检查"
+    @Published private(set) var interfaceText = "等待系统网络状态"
+    @Published private(set) var networkHint = "正在读取连接信息"
+    @Published private(set) var isConnected = false
+    @Published private(set) var isTesting = false
+    @Published private(set) var dnsText = "尚未测试"
+    @Published private(set) var responseText = "尚未测试"
+    @Published private(set) var downloadText = "尚未测试"
+    @Published private(set) var errorMessage: String?
+
+    private let monitorQueue = DispatchQueue(label: "MicroHub.NetworkPathMonitor")
+    private var pathMonitor: NWPathMonitor?
+    private var testTask: Task<Void, Never>?
+
+    private let testHost = "speed.cloudflare.com"
+
+    func startMonitoring() {
+        guard pathMonitor == nil else { return }
+
+        let monitor = NWPathMonitor()
+        pathMonitor = monitor
+        monitor.pathUpdateHandler = { [weak self] path in
+            Task { @MainActor in
+                self?.apply(path: path)
+            }
+        }
+        monitor.start(queue: monitorQueue)
+    }
+
+    private func apply(path: NWPath) {
+        isConnected = path.status == .satisfied
+
+        switch path.status {
+        case .satisfied:
+            connectionText = "已连接"
+        case .requiresConnection:
+            connectionText = "需要建立连接"
+        case .unsatisfied:
+            connectionText = "无网络连接"
+        @unknown default:
+            connectionText = "状态未知"
+        }
+
+        if path.usesInterfaceType(.wifi) {
+            interfaceText = "Wi-Fi"
+        } else if path.usesInterfaceType(.cellular) {
+            interfaceText = "蜂窝网络"
+        } else if path.usesInterfaceType(.wiredEthernet) {
+            interfaceText = "有线网络"
+        } else if path.usesInterfaceType(.loopback) {
+            interfaceText = "本地回环"
+        } else {
+            interfaceText = isConnected ? "其他网络接口" : "未检测到活动接口"
+        }
+
+        if path.isConstrained {
+            networkHint = "已开启低数据模式"
+        } else if path.isExpensive {
+            networkHint = "当前连接可能按流量计费"
+        } else {
+            networkHint = isConnected ? "连接可用" : "请检查 Wi-Fi 或蜂窝数据"
+        }
+    }
+
+    func runTests() {
+        guard !isTesting else { return }
+        guard isConnected else {
+            errorMessage = "当前没有可用网络，请连接 Wi-Fi 或蜂窝数据后重试。"
+            return
+        }
+
+        testTask?.cancel()
+        isTesting = true
+        errorMessage = nil
+        dnsText = "测试中…"
+        responseText = "测试中…"
+        downloadText = "测试中…"
+
+        testTask = Task { @MainActor in
+            do {
+                let dnsMilliseconds = try await Self.measureDNS(host: testHost)
+                try Task.checkCancellation()
+                dnsText = String(format: "%.1f ms", dnsMilliseconds)
+            } catch is CancellationError {
+                isTesting = false
+                return
+            } catch {
+                dnsText = "测试失败"
+                errorMessage = "DNS 解析失败：\(error.localizedDescription)"
+            }
+
+            do {
+                let responseMilliseconds = try await Self.measureHTTPSResponse(host: testHost)
+                try Task.checkCancellation()
+                responseText = String(format: "%.0f ms", responseMilliseconds)
+            } catch is CancellationError {
+                isTesting = false
+                return
+            } catch {
+                responseText = "测试失败"
+                errorMessage = "HTTPS 响应测试失败：\(error.localizedDescription)"
+            }
+
+            do {
+                let speed = try await Self.measureDownloadSpeed(host: testHost)
+                try Task.checkCancellation()
+                downloadText = String(format: "%.2f Mbps", speed)
+            } catch is CancellationError {
+                isTesting = false
+                return
+            } catch {
+                downloadText = "测试失败"
+                errorMessage = "下载测速失败：\(error.localizedDescription)"
+            }
+
+            isTesting = false
+            testTask = nil
+        }
+    }
+
+    func stop() {
+        testTask?.cancel()
+        testTask = nil
+        isTesting = false
+        pathMonitor?.cancel()
+        pathMonitor = nil
+    }
+
+    private static func measureDNS(host: String) async throws -> Double {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Double, Error>) in
+            DispatchQueue.global(qos: .utility).async {
+                var hints = addrinfo()
+                hints.ai_family = AF_UNSPEC
+                hints.ai_socktype = SOCK_STREAM
+
+                var result: UnsafeMutablePointer<addrinfo>?
+                let start = ProcessInfo.processInfo.systemUptime
+                let status = getaddrinfo(host, nil, &hints, &result)
+                let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1000
+
+                if let result {
+                    freeaddrinfo(result)
+                }
+
+                guard status == 0 else {
+                    let reason = String(cString: gai_strerror(status))
+                    continuation.resume(
+                        throwing: NSError(
+                            domain: "MicroHub.NetworkDiagnostics.DNS",
+                            code: Int(status),
+                            userInfo: [NSLocalizedDescriptionKey: reason]
+                        )
+                    )
+                    return
+                }
+
+                continuation.resume(returning: elapsed)
+            }
+        }
+    }
+
+    /// Measures a tiny HTTPS response, including DNS, transport, TLS and server response.
+    /// It is intentionally not labelled as ICMP ping.
+    private static func measureHTTPSResponse(host: String) async throws -> Double {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 12
+        configuration.timeoutIntervalForResource = 15
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+
+        let url = makeTestURL(host: host, byteCount: 1)
+        let start = ProcessInfo.processInfo.systemUptime
+        let (data, response) = try await session.data(from: url)
+        let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1000
+
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw NSError(
+                domain: "MicroHub.NetworkDiagnostics.HTTP",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "服务器返回了无效的 HTTP 响应。"]
+            )
+        }
+        guard !data.isEmpty else {
+            throw NSError(
+                domain: "MicroHub.NetworkDiagnostics.HTTP",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "服务器没有返回测试数据。"]
+            )
+        }
+        return elapsed
+    }
+
+    /// Downloads a fixed 3 MB payload. The measured rate is an app-level estimate,
+    /// not the carrier's advertised line rate.
+    private static func measureDownloadSpeed(host: String) async throws -> Double {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 15
+        configuration.timeoutIntervalForResource = 25
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+
+        let url = makeTestURL(host: host, byteCount: 3_000_000)
+        let start = ProcessInfo.processInfo.systemUptime
+        let (data, response) = try await session.data(from: url)
+        let elapsed = ProcessInfo.processInfo.systemUptime - start
+
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw NSError(
+                domain: "MicroHub.NetworkDiagnostics.Download",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "测速服务器返回了无效的 HTTP 响应。"]
+            )
+        }
+        guard !data.isEmpty, elapsed > 0 else {
+            throw NSError(
+                domain: "MicroHub.NetworkDiagnostics.Download",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "没有取得有效的下载样本。"]
+            )
+        }
+
+        return Double(data.count) * 8 / elapsed / 1_000_000
+    }
+
+    private static func makeTestURL(host: String, byteCount: Int) -> URL {
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = host
+        components.path = "/__down"
+        components.queryItems = [
+            URLQueryItem(name: "bytes", value: String(byteCount)),
+            URLQueryItem(name: "cacheBust", value: UUID().uuidString)
+        ]
+        return components.url!
+    }
+}
+
+private struct NetworkMetricCard: View {
+    let title: String
+    let value: String
+    let symbol: String
+    let footnote: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Label(title, systemImage: symbol)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+
+            Text(value)
+                .font(.system(.title3, design: .rounded, weight: .semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.72)
+                .erosionContentAnimation(for: value, duration: 0.18)
+
+            Text(footnote)
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(
+            ErosionTheme.surface,
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(ErosionTheme.border, lineWidth: 1)
+        }
+    }
+}
+
+private struct NetworkDiagnosticsToolView: View {
+    @StateObject private var model = NetworkDiagnosticsModel()
+
+    private let columns = [
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12)
+    ]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                ErosionCard {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "network")
+                                .font(.system(size: 22, weight: .semibold))
+                                .foregroundStyle(ErosionTheme.accent)
+                                .frame(width: 46, height: 46)
+                                .background(
+                                    ErosionTheme.accent.opacity(0.10),
+                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                )
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("当前网络")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                Text(model.connectionText)
+                                    .font(.title3.weight(.semibold))
+                                    .erosionContentAnimation(for: model.connectionText)
+                            }
+
+                            Spacer(minLength: 4)
+
+                            ErosionTag(
+                                title: model.isConnected ? "在线" : "离线",
+                                symbol: model.isConnected ? "checkmark.circle.fill" : "wifi.slash",
+                                tint: model.isConnected ? .green : .secondary
+                            )
+                        }
+
+                        Divider()
+
+                        HStack {
+                            Label(model.interfaceText, systemImage: "antenna.radiowaves.left.and.right")
+                                .font(.subheadline.weight(.medium))
+                                .erosionContentAnimation(for: model.interfaceText)
+                            Spacer(minLength: 8)
+                            Text(model.networkHint)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.trailing)
+                                .erosionContentAnimation(for: model.networkHint)
+                        }
+                    }
+                }
+
+                LazyVGrid(columns: columns, spacing: 12) {
+                    NetworkMetricCard(
+                        title: "DNS 解析",
+                        value: model.dnsText,
+                        symbol: "point.3.connected.trianglepath.dotted",
+                        footnote: "系统域名解析耗时"
+                    )
+                    NetworkMetricCard(
+                        title: "HTTPS 响应",
+                        value: model.responseText,
+                        symbol: "timer",
+                        footnote: "含连接、TLS 与服务器响应"
+                    )
+                    NetworkMetricCard(
+                        title: "下载速度",
+                        value: model.downloadText,
+                        symbol: "arrow.down.circle",
+                        footnote: "约 3 MB 下载样本"
+                    )
+                }
+
+                Button {
+                    model.runTests()
+                } label: {
+                    HStack(spacing: 9) {
+                        if model.isTesting {
+                            ProgressView().tint(.white)
+                        } else {
+                            Image(systemName: "speedometer")
+                        }
+                        Text(model.isTesting ? "正在测试…" : "开始网络测试")
+                            .erosionContentAnimation(for: model.isTesting)
+                    }
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(model.isTesting || !model.isConnected)
+
+                if let errorMessage = model.errorMessage {
+                    Text(errorMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .erosionContentAnimation(for: errorMessage)
+                }
+
+                ErosionNoticeCard(
+                    title: "测试说明",
+                    message: "DNS 结果可能受到系统缓存影响；HTTPS 响应时间不是 ICMP Ping。下载测速会使用约 3 MB 流量，结果仅代表当前网络与测试服务器之间的应用层表现。",
+                    symbol: "info.circle"
+                )
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 12)
+            .padding(.bottom, 24)
+        }
+        .background(ErosionTheme.canvas.ignoresSafeArea())
+        .navigationTitle("网络诊断")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { model.startMonitoring() }
+        .onDisappear { model.stop() }
     }
 }
