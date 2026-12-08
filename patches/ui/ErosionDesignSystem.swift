@@ -53,10 +53,12 @@ struct ErosionSectionHeader: View {
             Text(title)
                 .font(.headline)
                 .foregroundStyle(.primary)
+                .erosionContentAnimation(for: title)
             if let subtitle, !subtitle.isEmpty {
                 Text(subtitle)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .erosionContentAnimation(for: subtitle)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -79,6 +81,7 @@ struct ErosionTag: View {
             Text(title)
                 .font(.caption.weight(.semibold))
                 .lineLimit(1)
+                .erosionContentAnimation(for: title)
         }
         .foregroundStyle(ErosionTheme.accent)
         .padding(.horizontal, 10)
@@ -104,9 +107,11 @@ struct ErosionNoticeCard: View {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
+                    .erosionContentAnimation(for: title)
                 Text(message)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .erosionContentAnimation(for: message)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
@@ -154,10 +159,12 @@ struct ErosionFeatureCard<Destination: View>: View {
                     Text(title)
                         .font(.body.weight(.medium))
                         .foregroundStyle(.primary)
+                        .erosionContentAnimation(for: title)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(subtitle)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                        .erosionContentAnimation(for: subtitle)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } icon: {
