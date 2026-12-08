@@ -122,18 +122,34 @@ private struct ToolMetricTile: View {
     let title: String
     let value: String
     var symbol: String = "waveform"
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Label(title, systemImage: symbol).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        VStack(alignment: .leading, spacing: 8) {
+            Label(title, systemImage: symbol)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .contentTransition(.opacity)
+                .animation(.easeInOut(duration: 0.2), value: title)
+
             Text(value)
                 .font(.system(.title3, design: .rounded, weight: .semibold))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .erosionContentAnimation(for: value, duration: 0.16)
+                .contentTransition(.numericText())
+                .animation(.snappy(duration: 0.28), value: value)
         }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(15)
+        .background(
+            Color(uiColor: .secondarySystemGroupedBackground),
+            in: RoundedRectangle(cornerRadius: 17, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 17, style: .continuous)
+                .stroke(Color.primary.opacity(0.05), lineWidth: 1)
+        }
     }
 }
 
@@ -141,20 +157,37 @@ private struct ToolStatusLine: View {
     let title: String
     let detail: String
     var active = true
+
     var body: some View {
         HStack(spacing: 8) {
-            Circle().fill(active ? Color.green : Color.secondary).frame(width: 7, height: 7)
+            Image(systemName: "circle.fill")
+                .font(.system(size: 7, weight: .bold))
+                .foregroundStyle(active ? Color.green : Color.secondary)
+                .symbolEffect(.pulse, options: .repeating, isActive: active)
+
             Text(title)
                 .font(.subheadline.weight(.medium))
-                .erosionContentAnimation(for: title)
+                .contentTransition(.opacity)
+                .animation(.easeInOut(duration: 0.2), value: title)
+
             Spacer(minLength: 4)
+
             Text(detail)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .erosionContentAnimation(for: detail)
-        }.padding(.horizontal, 14).padding(.vertical, 12)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
+                .contentTransition(.opacity)
+                .animation(.easeInOut(duration: 0.2), value: detail)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(
+            Color(uiColor: .secondarySystemGroupedBackground),
+            in: Capsule()
+        )
+        .overlay {
+            Capsule().stroke(Color.primary.opacity(0.045), lineWidth: 1)
+        }
     }
 }
 
@@ -163,17 +196,25 @@ private struct ToolPrimaryButton: View {
     let symbol: String
     var active = false
     let action: () -> Void
+
     var body: some View {
         Button(action: action) {
             Label {
-                Text(title).erosionContentAnimation(for: title)
+                Text(title)
+                    .contentTransition(.opacity)
+                    .animation(.easeInOut(duration: 0.2), value: title)
             } icon: {
                 Image(systemName: symbol)
+                    .symbolEffect(.replace, value: symbol)
             }
             .font(.body.weight(.semibold))
             .frame(maxWidth: .infinity)
             .padding(.vertical, 13)
-        }.buttonStyle(.borderedProminent).tint(active ? .orange : .blue).controlSize(.large)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(active ? .orange : .blue)
+        .controlSize(.large)
+        .animation(.easeInOut(duration: 0.22), value: active)
     }
 }
 
@@ -828,6 +869,11 @@ private struct AltimeterToolView: View {
         selectedMode == .gps ? model.currentAltitude : model.pressureAltitudeM
     }
 
+    // Animate the exact value shown on screen in both GPS and pressure modes.
+    private var displayedAltitudeText: String {
+        displayedAltitude.map { String(format: "%.1f", $0) } ?? "—"
+    }
+
     private var sourceTitle: String {
         if selectedMode == .gps {
             return model.currentAltitude == nil ? "等待 GPS" : "GPS 定位"
@@ -847,13 +893,13 @@ private struct AltimeterToolView: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
-            VStack(spacing: 10) {
+        VStack(spacing: 14) {
+            VStack(spacing: 14) {
                 HStack {
                     Label("实时海拔高度", systemImage: "mountain.2.fill")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.secondary)
-                    Spacer()
+                    Spacer(minLength: 8)
                     ErosionTag(
                         title: sourceTitle,
                         symbol: selectedMode == .gps ? "location.fill" : "barometer"
@@ -868,27 +914,44 @@ private struct AltimeterToolView: View {
                 .pickerStyle(.segmented)
 
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    Text(displayedAltitude.map { String(format: "%.1f", $0) } ?? "—")
-                        .font(.system(size: 58, weight: .bold, design: .rounded))
+                    Text(displayedAltitudeText)
+                        .font(.system(size: 62, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .contentTransition(.numericText())
-                        .animation(.easeOut(duration: 0.16), value: model.currentAltitude ?? 0)
-                        .minimumScaleFactor(0.6)
+                        .animation(.snappy(duration: 0.34), value: displayedAltitudeText)
+                        .minimumScaleFactor(0.55)
                         .lineLimit(1)
+                        .accessibilityLabel("海拔数值")
                     Text("m")
                         .font(.title2.weight(.semibold))
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity)
+                .padding(.vertical, 2)
 
-                Text(detailText)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                Label(
+                    detailText,
+                    systemImage: selectedMode == .gps ? "location.circle" : "waveform.path"
+                )
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .contentTransition(.opacity)
+                .animation(.easeInOut(duration: 0.22), value: detailText)
             }
-            .padding(16)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .padding(.horizontal, 18)
+            .padding(.vertical, 18)
+            .background(
+                Color(uiColor: .secondarySystemGroupedBackground),
+                in: RoundedRectangle(cornerRadius: 24, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .stroke(Color.primary.opacity(0.055), lineWidth: 1)
+            }
 
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 ToolMetricTile(
                     title: "当前气压",
                     value: model.pressureHPA.map { String(format: "%.1f hPa", $0) } ?? "读取中",
@@ -918,10 +981,11 @@ private struct AltimeterToolView: View {
                     Label("使用当前 GPS 海拔校准", systemImage: "scope")
                         .font(.footnote.weight(.semibold))
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, 9)
                 }
                 .buttonStyle(.bordered)
                 .disabled(!model.isRunning || model.currentAltitude == nil || model.pressureHPA == nil)
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
             ToolStatusLine(
@@ -941,10 +1005,14 @@ private struct AltimeterToolView: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .lineLimit(2)
+                    .contentTransition(.opacity)
+                    .transition(.opacity)
             }
 
             Spacer(minLength: 0)
         }
+        .animation(.easeInOut(duration: 0.22), value: selectedMode)
+        .animation(.easeInOut(duration: 0.22), value: model.message)
         .padding(.horizontal, 18)
         .padding(.top, 10)
         .padding(.bottom, 8)
