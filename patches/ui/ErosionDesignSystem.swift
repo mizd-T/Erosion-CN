@@ -207,3 +207,17 @@ private struct ErosionGlassAction: ViewModifier {
         }
     }
 }
+
+
+/// Subtle text-only transition for values and labels that update in place.
+/// Keep the duration short so live measurements remain responsive.
+extension Text {
+    func erosionContentAnimation<Value: Equatable>(
+        for value: Value,
+        duration: Double = 0.22
+    ) -> some View {
+        self
+            .contentTransition(.opacity)
+            .animation(.easeInOut(duration: duration), value: value)
+    }
+}
