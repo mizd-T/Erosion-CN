@@ -162,16 +162,21 @@ private struct ToolCanvas: ViewModifier {
 
 @MainActor
 private final class DecibelMeterModel: ObservableObject {
-    @Published private(set) var levelDBFS: Double = -60
-    @Published private(set) var peakDBFS: Double = -60
+    @Published private(set) var levelDBFS: Double?
+    @Published private(set) var peakDBFS: Double?
     @Published private(set) var isRunning = false
+    @Published private(set) var hasStarted = false
     @Published private(set) var message: String?
+
     private let engine = AVAudioEngine()
     private var tapInstalled = false
 
     func start() {
         guard !isRunning else { return }
         message = nil
+        levelDBFS = nil
+        peakDBFS = nil
+
         AVAudioSession.sharedInstance().requestRecordPermission { [weak self] granted in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -203,6 +208,7 @@ private final class DecibelMeterModel: ObservableObject {
                 input.removeTap(onBus: 0)
                 tapInstalled = false
             }
+
             input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, _ in
                 guard let channel = buffer.floatChannelData?[0] else { return }
                 let count = Int(buffer.frameLength)
@@ -210,28 +216,39 @@ private final class DecibelMeterModel: ObservableObject {
 
                 var sum: Double = 0
                 var peak: Double = 0
+                var validCount = 0
                 for index in 0..<count {
                     let sample = Double(channel[index])
                     guard sample.isFinite else { continue }
                     sum += sample * sample
                     peak = max(peak, abs(sample))
+                    validCount += 1
                 }
-                let rms = sqrt(sum / Double(count))
+                guard validCount > 0 else { return }
+
+                let rms = sqrt(sum / Double(validCount))
+                // -60 dBFS is the display floor for a real, measured quiet signal;
+                // nil is reserved for the state where no sample has been received.
                 let db = max(-60, min(0, 20 * log10(max(rms, 0.000001))))
                 let peakDB = max(-60, min(0, 20 * log10(max(peak, 0.000001))))
 
                 DispatchQueue.main.async {
                     guard let self, self.isRunning else { return }
-                    self.levelDBFS = db.isFinite ? db : -60
-                    self.peakDBFS = max(self.peakDBFS - 0.5, peakDB.isFinite ? peakDB : -60)
+                    self.levelDBFS = db.isFinite ? db : nil
+                    let previousPeak = self.peakDBFS ?? peakDB
+                    self.peakDBFS = max(previousPeak - 0.5, peakDB.isFinite ? peakDB : previousPeak)
                 }
             }
             tapInstalled = true
             engine.prepare()
             try engine.start()
             isRunning = true
+            hasStarted = true
         } catch {
             stop()
+            hasStarted = false
+            levelDBFS = nil
+            peakDBFS = nil
             message = "无法启动麦克风：\(error.localizedDescription)"
         }
     }
@@ -245,8 +262,6 @@ private final class DecibelMeterModel: ObservableObject {
         engine.reset()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         isRunning = false
-        levelDBFS = -60
-        peakDBFS = -60
     }
 
     deinit {
@@ -254,36 +269,113 @@ private final class DecibelMeterModel: ObservableObject {
     }
 }
 
-
 private struct DecibelMeterView: View {
     @StateObject private var model = DecibelMeterModel()
-    private var progress: Double { min(1, max(0, (model.levelDBFS + 80) / 80)) }
+
+    private var progress: Double {
+        guard let level = model.levelDBFS else { return 0 }
+        return min(1, max(0, (level + 80) / 80))
+    }
+
+    private var statusTitle: String {
+        if model.isRunning { return "正在测量" }
+        return model.hasStarted ? "已停止" : "未开始"
+    }
+
+    private var levelText: String {
+        model.levelDBFS.map { String(format: "%.1f", $0) } ?? "--.-"
+    }
+
+    private var peakText: String {
+        model.peakDBFS.map { String(format: "%.1f dBFS", $0) } ?? "--.- dBFS"
+    }
+
     var body: some View {
         VStack(spacing: 14) {
             VStack(spacing: 12) {
-                HStack { Label("实时声级", systemImage: "waveform").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary); Spacer(); ErosionTag(title: model.isRunning ? "正在监听" : "已暂停", symbol: "mic") }
+                HStack {
+                    Label("实时声级", systemImage: "waveform")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    ErosionTag(
+                        title: model.isRunning ? "正在监听" : statusTitle,
+                        symbol: "mic"
+                    )
+                }
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(String(format: "%.1f", model.levelDBFS)).font(.system(size: 66, weight: .bold, design: .rounded)).monospacedDigit().contentTransition(.numericText()).minimumScaleFactor(0.6).lineLimit(1)
-                    Text("dBFS").font(.title3.weight(.semibold)).foregroundStyle(.secondary)
-                }.frame(maxWidth: .infinity)
-                Text("数字音频电平 · 非校准环境 dBA").font(.footnote).foregroundStyle(.secondary)
-                ProgressView(value: progress).tint(.blue).scaleEffect(x: 1, y: 2.2)
-                HStack { Text("−80 dBFS"); Spacer(); Text("0 dBFS") }.font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
-            }.padding(18).background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            HStack(spacing: 12) {
-                ToolMetricTile(title: "本次峰值", value: String(format: "%.1f dBFS", model.peakDBFS), symbol: "arrow.up.to.line")
-                ToolMetricTile(title: "测量状态", value: model.isRunning ? "实时采样" : "未开始", symbol: "mic")
+                    Text(levelText)
+                        .font(.system(size: 66, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                        .minimumScaleFactor(0.6)
+                        .lineLimit(1)
+                    Text("dBFS")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                Text("数字音频电平 · 非校准环境 dBA")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                ProgressView(value: progress)
+                    .tint(.blue)
+                    .scaleEffect(x: 1, y: 2.2)
+                HStack {
+                    Text("−80 dBFS")
+                    Spacer()
+                    Text("0 dBFS")
+                }
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.tertiary)
             }
-            ToolPrimaryButton(title: model.isRunning ? "停止测量" : "开始测量", symbol: model.isRunning ? "stop.fill" : "mic.fill", active: model.isRunning) { model.isRunning ? model.stop() : model.start() }
-            ToolStatusLine(title: model.isRunning ? "麦克风已启用" : "等待开始测量", detail: "仅本机分析，不保存录音", active: model.isRunning)
-            if let message = model.message { Text(message).font(.footnote).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading) }
+            .padding(18)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+
+            HStack(spacing: 12) {
+                ToolMetricTile(title: "本次峰值", value: peakText, symbol: "arrow.up.to.line")
+                ToolMetricTile(title: "测量状态", value: statusTitle, symbol: "mic")
+            }
+
+            ToolPrimaryButton(
+                title: model.isRunning ? "停止测量" : "开始测量",
+                symbol: model.isRunning ? "stop.fill" : "mic.fill",
+                active: model.isRunning
+            ) {
+                model.isRunning ? model.stop() : model.start()
+            }
+
+            ToolStatusLine(
+                title: model.isRunning ? "麦克风已启用" : statusTitle,
+                detail: model.levelDBFS == nil ? "等待有效音频采样" : "仅本机分析，不保存录音",
+                active: model.isRunning
+            )
+
+            if let message = model.message {
+                Text(message)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
             Spacer(minLength: 0)
-        }.padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 8).modifier(ToolCanvas())
-            .navigationTitle("分贝仪").navigationBarTitleDisplayMode(.inline).onDisappear { model.stop() }
-}
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+        .modifier(ToolCanvas())
+        .navigationTitle("分贝仪")
+        .navigationBarTitleDisplayMode(.inline)
+        .onDisappear { model.stop() }
+    }
 }
 
-// MARK: - Altimeter
+private enum AltimeterDisplayMode: String, CaseIterable, Identifiable {
+    case gps = "GPS 海拔"
+    case pressure = "气压海拔"
+
+    var id: String { rawValue }
+}
 
 @MainActor
 private final class AltimeterToolModel: NSObject, ObservableObject, CLLocationManagerDelegate {
@@ -291,10 +383,16 @@ private final class AltimeterToolModel: NSObject, ObservableObject, CLLocationMa
     @Published private(set) var currentAltitude: Double?
     @Published private(set) var verticalAccuracy: Double?
     @Published private(set) var pressureHPA: Double?
+    @Published private(set) var pressureAltitudeM: Double?
+    @Published private(set) var isPressureGPSCalibrated = false
     @Published private(set) var isRunning = false
     @Published private(set) var message: String?
+
     private let altimeter = CMAltimeter()
     private let locationManager = CLLocationManager()
+    private let standardSeaLevelPressureHPA = 1013.25
+    private var referencePressureHPA: Double?
+    private var referenceAltitudeM: Double?
     private var activeSessionID: UUID?
 
     override init() {
@@ -310,6 +408,7 @@ private final class AltimeterToolModel: NSObject, ObservableObject, CLLocationMa
             message = "此设备暂不支持气压高度测量。"
             return
         }
+
         switch CMAltimeter.authorizationStatus() {
         case .denied:
             message = "运动与健身权限已关闭，请前往系统设置允许 MicroHub 访问。"
@@ -317,13 +416,19 @@ private final class AltimeterToolModel: NSObject, ObservableObject, CLLocationMa
         case .restricted:
             message = "此设备上的运动与健身访问受到限制。"
             return
-        case .notDetermined, .authorized: break
+        case .notDetermined, .authorized:
+            break
         @unknown default:
             message = "无法确认运动传感器权限状态。"
             return
         }
+
         message = nil
         isRunning = true
+        relativeAltitude = 0
+        currentAltitude = nil
+        verticalAccuracy = nil
+
         let sessionID = UUID()
         activeSessionID = sessionID
         altimeter.startRelativeAltitudeUpdates(to: .main) { [weak self] data, error in
@@ -335,36 +440,89 @@ private final class AltimeterToolModel: NSObject, ObservableObject, CLLocationMa
                     return
                 }
                 guard let data else { return }
+
                 let altitude = data.relativeAltitude.doubleValue
+                // CMAltitudeData.pressure is reported in kPa; multiply by 10 for hPa.
                 let pressure = data.pressure.doubleValue * 10
                 guard altitude.isFinite, pressure.isFinite, pressure > 0 else { return }
+
                 self.relativeAltitude = altitude
                 self.pressureHPA = pressure
+                self.establishAutomaticPressureReferenceIfPossible()
+                self.updatePressureAltitude()
             }
         }
+
         switch locationManager.authorizationStatus {
         case .authorizedAlways, .authorizedWhenInUse:
             locationManager.startUpdatingLocation()
         case .notDetermined:
             locationManager.requestWhenInUseAuthorization()
         case .denied, .restricted:
-            message = "GPS 海拔不可用；仍可查看气压计相对高度。"
-        @unknown default: break
+            message = "GPS 海拔不可用；气压模式仍可显示标准大气估算值。"
+        @unknown default:
+            break
         }
+    }
+
+    private func establishAutomaticPressureReferenceIfPossible() {
+        guard referencePressureHPA == nil,
+              let pressure = pressureHPA,
+              let altitude = currentAltitude,
+              pressure.isFinite, pressure > 0, altitude.isFinite else { return }
+
+        referencePressureHPA = pressure
+        referenceAltitudeM = altitude
+        isPressureGPSCalibrated = true
+        updatePressureAltitude()
+    }
+
+    private func updatePressureAltitude() {
+        guard let pressure = pressureHPA, pressure.isFinite, pressure > 0 else {
+            pressureAltitudeM = nil
+            return
+        }
+
+        let referencePressure = referencePressureHPA ?? standardSeaLevelPressureHPA
+        let referenceAltitude = referenceAltitudeM ?? 0
+        let heightDifference = 44330.0 * (1.0 - pow(pressure / referencePressure, 0.190294957))
+        let altitude = referenceAltitude + heightDifference
+        pressureAltitudeM = altitude.isFinite ? altitude : nil
+    }
+
+    func calibratePressureAltitude() {
+        guard let pressure = pressureHPA,
+              let altitude = currentAltitude,
+              pressure.isFinite, pressure > 0, altitude.isFinite else {
+            message = "需要同时取得有效气压和 GPS 海拔后才能校准。"
+            return
+        }
+
+        referencePressureHPA = pressure
+        referenceAltitudeM = altitude
+        isPressureGPSCalibrated = true
+        updatePressureAltitude()
+        message = "已使用当前 GPS 海拔重新校准气压海拔。"
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         guard isRunning else { return }
-        if manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse {
+        if manager.authorizationStatus == .authorizedAlways ||
+            manager.authorizationStatus == .authorizedWhenInUse {
             manager.startUpdatingLocation()
         }
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard isRunning, let location = locations.last, location.verticalAccuracy >= 0,
+        guard isRunning,
+              let location = locations.last,
+              location.verticalAccuracy >= 0,
               location.timestamp.timeIntervalSinceNow > -30 else { return }
+
         currentAltitude = location.altitude
         verticalAccuracy = location.verticalAccuracy
+        establishAutomaticPressureReferenceIfPossible()
+        updatePressureAltitude()
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
@@ -386,28 +544,137 @@ private final class AltimeterToolModel: NSObject, ObservableObject, CLLocationMa
 
 private struct AltimeterToolView: View {
     @StateObject private var model = AltimeterToolModel()
+    @State private var selectedMode: AltimeterDisplayMode = .gps
+
+    private var displayedAltitude: Double? {
+        selectedMode == .gps ? model.currentAltitude : model.pressureAltitudeM
+    }
+
+    private var sourceTitle: String {
+        if selectedMode == .gps {
+            return model.currentAltitude == nil ? "等待 GPS" : "GPS 定位"
+        }
+        return model.isPressureGPSCalibrated ? "GPS 已校准" : "标准大气估算"
+    }
+
+    private var detailText: String {
+        if selectedMode == .gps {
+            return model.verticalAccuracy.map {
+                "GPS 垂直精度约 ±\(String(format: "%.1f", $0)) m"
+            } ?? "等待 GPS 高度数据"
+        }
+        return model.isPressureGPSCalibrated
+            ? "依据 GPS 基准 · 气压实时换算"
+            : "标准大气估算 · 获取 GPS 后可自动校准"
+    }
+
     var body: some View {
-        VStack(spacing: 14) {
-            VStack(spacing: 8) {
-                HStack { Label("当前海拔高度", systemImage: "mountain.2.fill").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary); Spacer(); ErosionTag(title: model.currentAltitude == nil ? "定位中" : "GPS 海拔", symbol: "location.fill") }
+        VStack(spacing: 12) {
+            VStack(spacing: 10) {
+                HStack {
+                    Label("实时海拔高度", systemImage: "mountain.2.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    ErosionTag(
+                        title: sourceTitle,
+                        symbol: selectedMode == .gps ? "location.fill" : "barometer"
+                    )
+                }
+
+                Picker("海拔来源", selection: $selectedMode) {
+                    ForEach(AltimeterDisplayMode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    Text(model.currentAltitude.map { String(format: "%.1f", $0) } ?? "—").font(.system(size: 58, weight: .bold, design: .rounded)).monospacedDigit().contentTransition(.numericText()).minimumScaleFactor(0.6).lineLimit(1)
-                    Text("m").font(.title2.weight(.semibold)).foregroundStyle(.secondary)
-                }.frame(maxWidth: .infinity)
-                Text(model.verticalAccuracy.map { "垂直精度约 ±\(Int($0.rounded())) m" } ?? "等待 GPS 高度数据").font(.footnote).foregroundStyle(.secondary)
-            }.padding(18).background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            HStack(spacing: 12) {
-                ToolMetricTile(title: "相对高度变化", value: String(format: "%+.1f m", model.relativeAltitude), symbol: "arrow.up.and.down")
-                ToolMetricTile(title: "当前气压", value: model.pressureHPA.map { String(format: "%.1f hPa", $0) } ?? "读取中", symbol: "barometer")
+                    Text(displayedAltitude.map { String(format: "%.1f", $0) } ?? "—")
+                        .font(.system(size: 58, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                        .minimumScaleFactor(0.6)
+                        .lineLimit(1)
+                    Text("m")
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+
+                Text(detailText)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
-            ToolPrimaryButton(title: model.isRunning ? "停止测量" : "开始测量", symbol: model.isRunning ? "pause.fill" : "play.fill", active: model.isRunning) { model.isRunning ? model.stop() : model.start() }
-            ToolStatusLine(title: model.isRunning ? "传感器运行中" : "测量已暂停", detail: "GPS 海拔 + 气压相对高度", active: model.isRunning)
-            Text("GPS 海拔受定位环境影响；相对高度以开始测量的位置为零点。").font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-            if let message = model.message { Text(message).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
+            .padding(16)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+
+            HStack(spacing: 12) {
+                ToolMetricTile(
+                    title: "当前气压",
+                    value: model.pressureHPA.map { String(format: "%.1f hPa", $0) } ?? "读取中",
+                    symbol: "barometer"
+                )
+                ToolMetricTile(
+                    title: selectedMode == .gps ? "气压相对高度" : "GPS 海拔",
+                    value: selectedMode == .gps
+                        ? String(format: "%+.1f m", model.relativeAltitude)
+                        : (model.currentAltitude.map { String(format: "%.1f m", $0) } ?? "等待定位"),
+                    symbol: selectedMode == .gps ? "arrow.up.and.down" : "location"
+                )
+            }
+
+            ToolPrimaryButton(
+                title: model.isRunning ? "停止测量" : "开始测量",
+                symbol: model.isRunning ? "pause.fill" : "play.fill",
+                active: model.isRunning
+            ) {
+                model.isRunning ? model.stop() : model.start()
+            }
+
+            if selectedMode == .pressure {
+                Button {
+                    model.calibratePressureAltitude()
+                } label: {
+                    Label("使用当前 GPS 海拔校准", systemImage: "scope")
+                        .font(.footnote.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                }
+                .buttonStyle(.bordered)
+                .disabled(!model.isRunning || model.currentAltitude == nil || model.pressureHPA == nil)
+            }
+
+            ToolStatusLine(
+                title: model.isRunning ? "传感器实时更新中" : "测量已暂停",
+                detail: selectedMode == .gps ? "GPS 海拔模式" : "气压海拔模式",
+                active: model.isRunning
+            )
+
+            Text("气压海拔会受天气和气压变化影响；校准后更适合观察高度变化。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            if let message = model.message {
+                Text(message)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .lineLimit(2)
+            }
+
             Spacer(minLength: 0)
-        }.padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 8).modifier(ToolCanvas())
-            .navigationTitle("海拔计").navigationBarTitleDisplayMode(.inline).onAppear { model.start() }.onDisappear { model.stop() }
-}
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
+        .modifier(ToolCanvas())
+        .navigationTitle("海拔计")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { model.start() }
+        .onDisappear { model.stop() }
+    }
 }
 
 // MARK: - Motion sensor model
