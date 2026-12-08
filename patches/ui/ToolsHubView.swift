@@ -229,8 +229,8 @@ private final class DecibelMeterModel: ObservableObject {
                 let rms = sqrt(sum / Double(validCount))
                 // -60 dBFS is the display floor for a real, measured quiet signal;
                 // nil is reserved for the state where no sample has been received.
-                let db = max(-60, min(0, 20 * log10(max(rms, 0.000001))))
-                let peakDB = max(-60, min(0, 20 * log10(max(peak, 0.000001))))
+                let db = max(-100, min(0, 20 * log10(max(rms, 0.00000001))))
+                let peakDB = max(-100, min(0, 20 * log10(max(peak, 0.00000001))))
 
                 DispatchQueue.main.async {
                     guard let self, self.isRunning else { return }
@@ -274,7 +274,7 @@ private struct DecibelMeterView: View {
 
     private var progress: Double {
         guard let level = model.levelDBFS else { return 0 }
-        return min(1, max(0, (level + 80) / 80))
+        return min(1, max(0, (level + 100) / 100))
     }
 
     private var statusTitle: String {
@@ -322,7 +322,7 @@ private struct DecibelMeterView: View {
                     .tint(.blue)
                     .scaleEffect(x: 1, y: 2.2)
                 HStack {
-                    Text("−80 dBFS")
+                    Text("−100 dBFS")
                     Spacer()
                     Text("0 dBFS")
                 }
