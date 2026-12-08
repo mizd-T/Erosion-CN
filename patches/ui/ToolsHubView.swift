@@ -552,7 +552,7 @@ private struct LevelToolView: View {
     private func angleValue(title: String, value: String) -> some View {
         VStack(spacing: 4) {
             Text(value)
-                .font(.title2.weight(.semibold).rounded())
+                .font(.system(.title2, design: .rounded, weight: .semibold))
                 .monospacedDigit()
             Text(title)
                 .font(.caption)
