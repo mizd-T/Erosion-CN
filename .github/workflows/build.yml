@@ -112,7 +112,7 @@ jobs:
               plistlib.dump(info, handle, sort_keys=False)
           print("Configured the microphone privacy usage description.")
           PY
-          perl -0pi -e 's/CURRENT_PROJECT_VERSION = 33;/CURRENT_PROJECT_VERSION = 40;/g; s/MARKETING_VERSION = 1[.]0[.]8;/MARKETING_VERSION = 1.1.4;/g' upstream/Erosion.xcodeproj/project.pbxproj
+          perl -0pi -e 's/CURRENT_PROJECT_VERSION = 33;/CURRENT_PROJECT_VERSION = 41;/g; s/MARKETING_VERSION = 1[.]0[.]8;/MARKETING_VERSION = 1.1.5;/g' upstream/Erosion.xcodeproj/project.pbxproj
           cp integration/patches/ui/MGInspectorView.swift upstream/Erosion/Tweaks/MobileGestalt/MGInspectorView.swift
           cp integration/patches/ui/GestaltHelpers.swift upstream/Erosion/Tweaks/MobileGestalt/GestaltHelpers.swift
           cp integration/patches/ui/GestaltStore.swift upstream/Erosion/Tweaks/MobileGestalt/GestaltStore.swift
@@ -124,13 +124,13 @@ jobs:
         run: |
           chmod +x ipabuild.sh
           ./ipabuild.sh
-          mv Erosion_v1.1.4_Bilingual.ipa MicroHub_v1.1.4.ipa
+          mv Erosion_v1.1.5_Bilingual.ipa MicroHub_v1.1.5.ipa
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MicroHub-v1.1.4-IPA
-          path: upstream/MicroHub_v1.1.4.ipa
+          name: MicroHub-v1.1.5-IPA
+          path: upstream/MicroHub_v1.1.5.ipa
           if-no-files-found: error
           retention-days: 14
 

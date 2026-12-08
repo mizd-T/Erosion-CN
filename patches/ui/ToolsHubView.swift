@@ -160,22 +160,77 @@ private struct ToolCanvas: ViewModifier {
 
 // MARK: - Decibel meter
 
+private enum DecibelDisplayMode: String, CaseIterable, Identifiable {
+    case environment = "环境 dBA"
+    case digital = "数字 dBFS"
+    var id: String { rawValue }
+}
+
+// Three-section digital A-weighting filter, normalized to 0 dB at 1 kHz.
+private final class AWeightingFilter {
+    private let sections: [[Double]]
+    private var z1: [[Double]]
+    private var z2: [[Double]]
+
+    init(sampleRate: Double, channelCount: Int) {
+        if abs(sampleRate - 44_100) < abs(sampleRate - 48_000) {
+            sections = [
+                [0.25573982, 0.51147963, 0.25573982, -0.14053608, 0.00493760],
+                [1.0, -2.0, 1.0, -1.88490122, 0.88642147],
+                [1.0, -2.0, 1.0, -1.99413888, 0.99414747]
+            ]
+        } else {
+            sections = [
+                [0.23430059, 0.46860119, 0.23430059, -0.22455846, 0.01260663],
+                [1.0, -2.0, 1.0, -1.89387049, 0.89515977],
+                [1.0, -2.0, 1.0, -1.99461446, 0.99462171]
+            ]
+        }
+        let channels = max(1, channelCount)
+        z1 = Array(repeating: Array(repeating: 0, count: sections.count), count: channels)
+        z2 = Array(repeating: Array(repeating: 0, count: sections.count), count: channels)
+    }
+
+    func process(_ input: Double, channel: Int) -> Double {
+        let channelIndex = min(max(0, channel), z1.count - 1)
+        var value = input
+        for index in sections.indices {
+            let c = sections[index]
+            let output = c[0] * value + z1[channelIndex][index]
+            z1[channelIndex][index] = c[1] * value - c[3] * output + z2[channelIndex][index]
+            z2[channelIndex][index] = c[2] * value - c[4] * output
+            value = output
+        }
+        return value
+    }
+}
+
 @MainActor
 private final class DecibelMeterModel: ObservableObject {
     @Published private(set) var levelDBFS: Double?
     @Published private(set) var peakDBFS: Double?
+    @Published private(set) var aWeightedLevelDBFS: Double?
+    @Published private(set) var levelDBA: Double?
+    @Published private(set) var calibrationOffsetDB: Double?
     @Published private(set) var isRunning = false
     @Published private(set) var hasStarted = false
     @Published private(set) var message: String?
 
     private let engine = AVAudioEngine()
+    private let calibrationKey = "MicroHub.DecibelMeter.AWeightingCalibrationOffset"
     private var tapInstalled = false
+
+    init() {
+        calibrationOffsetDB = UserDefaults.standard.object(forKey: calibrationKey) as? Double
+    }
 
     func start() {
         guard !isRunning else { return }
         message = nil
         levelDBFS = nil
         peakDBFS = nil
+        aWeightedLevelDBFS = nil
+        levelDBA = nil
 
         AVAudioSession.sharedInstance().requestRecordPermission { [weak self] granted in
             DispatchQueue.main.async {
@@ -198,7 +253,8 @@ private final class DecibelMeterModel: ObservableObject {
 
             let input = engine.inputNode
             let format = input.outputFormat(forBus: 0)
-            guard format.channelCount > 0, format.sampleRate > 0 else {
+            let channelCount = Int(format.channelCount)
+            guard channelCount > 0, format.sampleRate > 0 else {
                 message = "当前没有可用的麦克风输入格式。"
                 try? session.setActive(false, options: .notifyOthersOnDeactivation)
                 return
@@ -209,36 +265,52 @@ private final class DecibelMeterModel: ObservableObject {
                 tapInstalled = false
             }
 
+            let weightingFilter = AWeightingFilter(
+                sampleRate: format.sampleRate,
+                channelCount: channelCount
+            )
+
             input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, _ in
-                guard let channel = buffer.floatChannelData?[0] else { return }
-                let count = Int(buffer.frameLength)
-                guard count > 0 else { return }
+                guard let channelData = buffer.floatChannelData else { return }
+                let frameCount = Int(buffer.frameLength)
+                let availableChannels = min(channelCount, Int(buffer.format.channelCount))
+                guard frameCount > 0, availableChannels > 0 else { return }
 
-                var sum: Double = 0
-                var peak: Double = 0
-                var validCount = 0
-                for index in 0..<count {
-                    let sample = Double(channel[index])
-                    guard sample.isFinite else { continue }
-                    sum += sample * sample
-                    peak = max(peak, abs(sample))
-                    validCount += 1
+                var rawSquareSum = 0.0
+                var weightedSquareSum = 0.0
+                var rawPeak = 0.0
+                var sampleCount = 0
+
+                for channel in 0..<availableChannels {
+                    let samples = channelData[channel]
+                    for frame in 0..<frameCount {
+                        let sample = Double(samples[frame])
+                        guard sample.isFinite else { continue }
+                        let weightedSample = weightingFilter.process(sample, channel: channel)
+                        guard weightedSample.isFinite else { continue }
+
+                        rawSquareSum += sample * sample
+                        weightedSquareSum += weightedSample * weightedSample
+                        rawPeak = max(rawPeak, abs(sample))
+                        sampleCount += 1
+                    }
                 }
-                guard validCount > 0 else { return }
+                guard sampleCount > 0 else { return }
 
-                let rms = sqrt(sum / Double(validCount))
-                // -60 dBFS is the display floor for a real, measured quiet signal;
-                // nil is reserved for the state where no sample has been received.
-                let db = max(-100, min(0, 20 * log10(max(rms, 0.00000001))))
-                let peakDB = max(-100, min(0, 20 * log10(max(peak, 0.00000001))))
+                let divisor = Double(sampleCount)
+                let rawDBFS = Self.decibelsFS(amplitude: sqrt(rawSquareSum / divisor))
+                let rawPeakDBFS = Self.decibelsFS(amplitude: rawPeak)
+                let weightedDBFS = Self.decibelsFS(amplitude: sqrt(weightedSquareSum / divisor))
 
                 DispatchQueue.main.async {
                     guard let self, self.isRunning else { return }
-                    self.levelDBFS = db.isFinite ? db : nil
-                    let previousPeak = self.peakDBFS ?? peakDB
-                    self.peakDBFS = max(previousPeak - 0.5, peakDB.isFinite ? peakDB : previousPeak)
+                    self.levelDBFS = rawDBFS
+                    self.peakDBFS = rawPeakDBFS
+                    self.aWeightedLevelDBFS = weightedDBFS
+                    self.levelDBA = self.calibrationOffsetDB.map { weightedDBFS + $0 }
                 }
             }
+
             tapInstalled = true
             engine.prepare()
             try engine.start()
@@ -249,8 +321,40 @@ private final class DecibelMeterModel: ObservableObject {
             hasStarted = false
             levelDBFS = nil
             peakDBFS = nil
+            aWeightedLevelDBFS = nil
+            levelDBA = nil
             message = "无法启动麦克风：\(error.localizedDescription)"
         }
+    }
+
+    private static func decibelsFS(amplitude: Double) -> Double {
+        guard amplitude.isFinite else { return -100 }
+        return max(-100, min(0, 20 * log10(max(amplitude, 0.00000001))))
+    }
+
+    @discardableResult
+    func calibrate(referenceLevelDBA: Double) -> Bool {
+        guard isRunning,
+              let measuredAWeightedDBFS = aWeightedLevelDBFS,
+              referenceLevelDBA.isFinite,
+              (20...130).contains(referenceLevelDBA) else {
+            message = "请先开始测量，并输入有效的参考声级计读数（20–130 dBA）。"
+            return false
+        }
+
+        let offset = referenceLevelDBA - measuredAWeightedDBFS
+        calibrationOffsetDB = offset
+        UserDefaults.standard.set(offset, forKey: calibrationKey)
+        levelDBA = measuredAWeightedDBFS + offset
+        message = "dBA 校准已保存。更换设备或麦克风后建议重新校准。"
+        return true
+    }
+
+    func clearCalibration() {
+        calibrationOffsetDB = nil
+        levelDBA = nil
+        UserDefaults.standard.removeObject(forKey: calibrationKey)
+        message = "已清除 dBA 校准。"
     }
 
     func stop() {
@@ -271,10 +375,28 @@ private final class DecibelMeterModel: ObservableObject {
 
 private struct DecibelMeterView: View {
     @StateObject private var model = DecibelMeterModel()
+    @State private var selectedMode: DecibelDisplayMode = .environment
+    @State private var showCalibrationSheet = false
+    @State private var referenceLevelInput = "60.0"
+
+    private var primaryValue: Double? {
+        selectedMode == .environment ? model.levelDBA : model.levelDBFS
+    }
+
+    private var primaryText: String {
+        primaryValue.map { String(format: "%.1f", $0) } ?? "--.-"
+    }
+
+    private var primaryUnit: String {
+        selectedMode == .environment ? "dBA" : "dBFS"
+    }
 
     private var progress: Double {
-        guard let level = model.levelDBFS else { return 0 }
-        return min(1, max(0, (level + 100) / 100))
+        guard let value = primaryValue else { return 0 }
+        if selectedMode == .environment {
+            return min(1, max(0, (value - 30) / 70))
+        }
+        return min(1, max(0, (value + 100) / 100))
     }
 
     private var statusTitle: String {
@@ -282,59 +404,100 @@ private struct DecibelMeterView: View {
         return model.hasStarted ? "已停止" : "未开始"
     }
 
-    private var levelText: String {
-        model.levelDBFS.map { String(format: "%.1f", $0) } ?? "--.-"
-    }
-
-    private var peakText: String {
-        model.peakDBFS.map { String(format: "%.1f dBFS", $0) } ?? "--.- dBFS"
+    private var detailText: String {
+        if selectedMode == .digital {
+            return "未经 A 计权的数字音频电平"
+        }
+        return model.calibrationOffsetDB == nil
+            ? "A 计权已启用 · 尚未进行声级校准"
+            : "A 计权 · 已应用本机校准值"
     }
 
     var body: some View {
-        VStack(spacing: 14) {
-            VStack(spacing: 12) {
+        VStack(spacing: 12) {
+            VStack(spacing: 11) {
                 HStack {
-                    Label("实时声级", systemImage: "waveform")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                    Label(
+                        selectedMode == .environment ? "环境声级" : "数字音频电平",
+                        systemImage: "waveform"
+                    )
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
                     Spacer()
                     ErosionTag(
-                        title: model.isRunning ? "正在监听" : statusTitle,
-                        symbol: "mic"
+                        title: selectedMode == .environment && model.calibrationOffsetDB == nil
+                            ? "待校准"
+                            : (model.isRunning ? "正在监听" : statusTitle),
+                        symbol: selectedMode == .environment ? "waveform.path" : "waveform"
                     )
                 }
+
+                Picker("声级显示模式", selection: $selectedMode) {
+                    ForEach(DecibelDisplayMode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(levelText)
+                    Text(primaryText)
                         .font(.system(size: 66, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .contentTransition(.numericText())
                         .minimumScaleFactor(0.6)
                         .lineLimit(1)
-                    Text("dBFS")
+                    Text(primaryUnit)
                         .font(.title3.weight(.semibold))
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity)
-                Text("数字音频电平 · 非校准环境 dBA")
+
+                Text(detailText)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+
                 ProgressView(value: progress)
                     .tint(.blue)
                     .scaleEffect(x: 1, y: 2.2)
+
                 HStack {
-                    Text("−100 dBFS")
+                    Text(selectedMode == .environment ? "30 dBA" : "−100 dBFS")
                     Spacer()
-                    Text("0 dBFS")
+                    Text(selectedMode == .environment ? "100 dBA" : "0 dBFS")
                 }
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.tertiary)
             }
-            .padding(18)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .padding(16)
+            .background(
+                Color(uiColor: .secondarySystemGroupedBackground),
+                in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+            )
 
             HStack(spacing: 12) {
-                ToolMetricTile(title: "本次峰值", value: peakText, symbol: "arrow.up.to.line")
-                ToolMetricTile(title: "测量状态", value: statusTitle, symbol: "mic")
+                if selectedMode == .environment {
+                    ToolMetricTile(
+                        title: "A 计权原始电平",
+                        value: model.aWeightedLevelDBFS.map { String(format: "%.1f dBFS", $0) } ?? "等待采样",
+                        symbol: "waveform"
+                    )
+                    ToolMetricTile(
+                        title: "校准偏移",
+                        value: model.calibrationOffsetDB.map { String(format: "%+.1f dB", $0) } ?? "未校准",
+                        symbol: "slider.horizontal.3"
+                    )
+                } else {
+                    ToolMetricTile(
+                        title: "本次峰值",
+                        value: model.peakDBFS.map { String(format: "%.1f dBFS", $0) } ?? "--.- dBFS",
+                        symbol: "arrow.up.to.line"
+                    )
+                    ToolMetricTile(
+                        title: "A 计权电平",
+                        value: model.aWeightedLevelDBFS.map { String(format: "%.1f dBFS", $0) } ?? "--.- dBFS",
+                        symbol: "waveform.path"
+                    )
+                }
             }
 
             ToolPrimaryButton(
@@ -345,28 +508,99 @@ private struct DecibelMeterView: View {
                 model.isRunning ? model.stop() : model.start()
             }
 
+            if selectedMode == .environment {
+                HStack(spacing: 10) {
+                    Button {
+                        showCalibrationSheet = true
+                    } label: {
+                        Label("校准 dBA", systemImage: "scope")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(!model.isRunning || model.aWeightedLevelDBFS == nil)
+
+                    if model.calibrationOffsetDB != nil {
+                        Button("清除校准") {
+                            model.clearCalibration()
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+            }
+
             ToolStatusLine(
                 title: model.isRunning ? "麦克风已启用" : statusTitle,
-                detail: model.levelDBFS == nil ? "等待有效音频采样" : "仅本机分析，不保存录音",
+                detail: selectedMode == .environment
+                    ? (model.calibrationOffsetDB == nil ? "需要参考声级计校准 dBA" : "A 计权实时测量")
+                    : "仅本机分析，不保存录音",
                 active: model.isRunning
             )
+
+            Text(
+                selectedMode == .environment
+                    ? "dBA 使用 A 计权滤波。首次使用或更换设备后，请与已校准声级计对照校准；未校准前不显示虚假的 dBA 数值。"
+                    : "dBFS 是数字音频电平，正常情况下为负数，接近 0 dBFS 表示信号接近数字满量程。"
+            )
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             if let message = model.message {
                 Text(message)
                     .font(.footnote)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .lineLimit(2)
             }
 
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 18)
-        .padding(.top, 12)
+        .padding(.top, 10)
         .padding(.bottom, 8)
         .modifier(ToolCanvas())
         .navigationTitle("分贝仪")
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear { model.stop() }
+        .sheet(isPresented: $showCalibrationSheet) {
+            NavigationStack {
+                Form {
+                    Section("参考声级") {
+                        TextField("参考声级（dBA）", text: $referenceLevelInput)
+                            .keyboardType(.decimalPad)
+                        Text("将 iPhone 与一台已校准的声级计放在一起，在相同声音环境下同时测量。输入参考声级计当前显示的 dBA 数值，再应用校准。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    Section {
+                        Text("校准会根据当前 A 计权麦克风电平计算本机偏移，并保存在本机。仅靠 iPhone 自身无法确定麦克风的绝对声压灵敏度。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .navigationTitle("校准环境声级")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("取消") { showCalibrationSheet = false }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("应用") {
+                            if let reference = Double(referenceLevelInput),
+                               model.calibrate(referenceLevelDBA: reference) {
+                                showCalibrationSheet = false
+                            }
+                        }
+                        .disabled(
+                            !model.isRunning ||
+                            model.aWeightedLevelDBFS == nil ||
+                            (Double(referenceLevelInput).map { !(20...130).contains($0) } ?? true)
+                        )
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
     }
 }
 
