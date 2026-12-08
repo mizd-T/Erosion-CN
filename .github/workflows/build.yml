@@ -105,14 +105,14 @@ jobs:
           plist_path = pathlib.Path("upstream/Erosion/Info.plist")
           with plist_path.open("rb") as handle:
               info = plistlib.load(handle)
-          info["NSMicrophoneUsageDescription"] = "MicroHub 仅在你主动开始分贝测量时使用麦克风，并在本机实时计算声音相对电平，不会录音或保存音频。"
+          info["NSMicrophoneUsageDescription"] = "MicroHub 仅在你主动开始分贝测量时使用麦克风，并在本机估算环境声级；不会录音或保存音频。"
           info["NSMotionUsageDescription"] = "MicroHub 仅在你使用海拔计、G 值计或水平仪时读取设备运动与气压传感器数据，用于本机实时测量。"
           info["NSLocationWhenInUseUsageDescription"] = "MicroHub 仅在你使用海拔计时获取当前位置的 GPS 高度，用于显示当前海拔。"
           with plist_path.open("wb") as handle:
               plistlib.dump(info, handle, sort_keys=False)
           print("Configured the microphone privacy usage description.")
           PY
-          perl -0pi -e 's/CURRENT_PROJECT_VERSION = 33;/CURRENT_PROJECT_VERSION = 41;/g; s/MARKETING_VERSION = 1[.]0[.]8;/MARKETING_VERSION = 1.1.5;/g' upstream/Erosion.xcodeproj/project.pbxproj
+          perl -0pi -e 's/CURRENT_PROJECT_VERSION = 33;/CURRENT_PROJECT_VERSION = 42;/g; s/MARKETING_VERSION = 1[.]0[.]8;/MARKETING_VERSION = 1.1.6;/g' upstream/Erosion.xcodeproj/project.pbxproj
           cp integration/patches/ui/MGInspectorView.swift upstream/Erosion/Tweaks/MobileGestalt/MGInspectorView.swift
           cp integration/patches/ui/GestaltHelpers.swift upstream/Erosion/Tweaks/MobileGestalt/GestaltHelpers.swift
           cp integration/patches/ui/GestaltStore.swift upstream/Erosion/Tweaks/MobileGestalt/GestaltStore.swift
@@ -124,13 +124,13 @@ jobs:
         run: |
           chmod +x ipabuild.sh
           ./ipabuild.sh
-          mv Erosion_v1.1.5_Bilingual.ipa MicroHub_v1.1.5.ipa
+          mv Erosion_v1.1.6_Bilingual.ipa MicroHub_v1.1.6.ipa
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MicroHub-v1.1.5-IPA
-          path: upstream/MicroHub_v1.1.5.ipa
+          name: MicroHub-v1.1.6-IPA
+          path: upstream/MicroHub_v1.1.6.ipa
           if-no-files-found: error
           retention-days: 14
 
