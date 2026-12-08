@@ -3,7 +3,6 @@ import SwiftUI
 struct ContentView: View {
     @EnvironmentObject private var mgr: ErosionManager
     @ObservedObject private var stagingVault = APFSStagingVault.shared
-    @State private var showSettings = false
 
     private var isEnglish: Bool { LocalizationManager.isEnglish }
 
@@ -12,21 +11,6 @@ struct ContentView: View {
             List {
                 let logLineCount = max(1, mgr.logOutput.split(separator: "\n").count)
                 let logHeight = min(max(CGFloat(logLineCount) * 18 + 12, 72), 144)
-
-                Section {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(isEnglish ? "MicroHub" : "微枢")
-                            .font(.largeTitle.weight(.bold))
-                            .foregroundStyle(.primary)
-                        Text(isEnglish
-                             ? "Device tools & utilities"
-                             : "设备管理与实用工具")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 6)
-                    .accessibilityElement(children: .combine)
-                }
 
                 if isWorseQueryPatchedOS() {
                     Section {
@@ -148,19 +132,6 @@ struct ContentView: View {
             .listStyle(.insetGrouped)
             .navigationTitle(isEnglish ? "Home" : "主页")
             .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showSettings = true
-                    } label: {
-                        Image(systemName: "gearshape")
-                    }
-                    .accessibilityLabel(isEnglish ? "Settings" : "设置")
-                }
-            }
-            .sheet(isPresented: $showSettings) {
-                SettingsView()
-            }
         }
         .animation(.snappy(duration: 0.24), value: stagingVault.activeStagedItemsCount)
     }

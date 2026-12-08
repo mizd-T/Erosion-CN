@@ -10,18 +10,6 @@ struct ToolsHubView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("随身工具")
-                            .font(.title2.weight(.bold))
-                        Text("使用 iPhone 内置传感器完成日常测量。")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 5)
-                    .accessibilityElement(children: .combine)
-                }
-
                 Section("环境测量") {
                     toolLink(
                         "分贝仪",

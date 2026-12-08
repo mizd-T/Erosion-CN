@@ -66,6 +66,12 @@ struct ErosionApp: App {
                         Label("文件", systemImage: "folder")
                     }
                     .tag(3)
+
+                SettingsView()
+                    .tabItem {
+                        Label("设置", systemImage: "gearshape")
+                    }
+                    .tag(4)
             }
             .tabViewStyle(.automatic)
             .tint(.blue)

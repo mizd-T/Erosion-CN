@@ -1,7 +1,6 @@
 import SwiftUI
 
 struct SettingsView: View {
-    @Environment(\.dismiss) private var dismiss
     @ObservedObject private var langMgr = LocalizationManager.shared
     @AppStorage("autoRespring") private var autoRespring = false
     @AppStorage(CSStoreEngine.fastScanDefaultsKey) private var useCSStoreFastScan = true
@@ -113,12 +112,7 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("设置")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") { dismiss() }
-                }
-            }
+            .navigationBarTitleDisplayMode(.large)
         }
         .id(langMgr.refreshID)
         .environment(\.locale, langMgr.effectiveLocale)
