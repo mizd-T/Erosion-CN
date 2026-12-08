@@ -281,6 +281,7 @@ private struct DecibelMeterView: View {
         }.padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 8).modifier(ToolCanvas())
             .navigationTitle("分贝仪").navigationBarTitleDisplayMode(.inline).onDisappear { model.stop() }
 }
+}
 
 // MARK: - Altimeter
 
@@ -407,6 +408,7 @@ private struct AltimeterToolView: View {
         }.padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 8).modifier(ToolCanvas())
             .navigationTitle("海拔计").navigationBarTitleDisplayMode(.inline).onAppear { model.start() }.onDisappear { model.stop() }
 }
+}
 
 // MARK: - Motion sensor model
 
@@ -519,6 +521,7 @@ private struct GForceToolView: View {
             Spacer(minLength: 0)
         }.padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 8).modifier(ToolCanvas())
             .navigationTitle("G 值计").navigationBarTitleDisplayMode(.inline).onAppear { model.start() }.onDisappear { model.stop() }
+}
 }
 
 // MARK: - Level
