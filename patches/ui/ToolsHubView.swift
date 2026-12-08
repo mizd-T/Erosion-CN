@@ -211,17 +211,46 @@ private final class DecibelMeterModel: ObservableObject {
     @Published private(set) var peakDBFS: Double?
     @Published private(set) var aWeightedLevelDBFS: Double?
     @Published private(set) var levelDBA: Double?
-    @Published private(set) var calibrationOffsetDB: Double?
+    @Published private(set) var maximumAWeightedDBFS: Double?
+    @Published private(set) var estimatedOffsetDB: Double = 120
+    @Published private(set) var adjustmentDB: Double = 0
     @Published private(set) var isRunning = false
     @Published private(set) var hasStarted = false
     @Published private(set) var message: String?
 
     private let engine = AVAudioEngine()
-    private let calibrationKey = "MicroHub.DecibelMeter.AWeightingCalibrationOffset"
+    private let legacyCalibrationKey = "MicroHub.DecibelMeter.AWeightingCalibrationOffset"
+    private let adjustmentKey = "MicroHub.DecibelMeter.EstimateAdjustment"
+    private let defaultEstimatedOffsetDB = 120.0
+    private var baseOffsetDB = 120.0
     private var tapInstalled = false
 
+    var maximumLevelDBA: Double? {
+        maximumAWeightedDBFS.map { $0 + estimatedOffsetDB }
+    }
+
     init() {
-        calibrationOffsetDB = UserDefaults.standard.object(forKey: calibrationKey) as? Double
+        // Preserve a previously saved reference calibration, if the user had one.
+        // New installations use a generic estimate rather than requiring a meter.
+        baseOffsetDB = UserDefaults.standard.object(forKey: legacyCalibrationKey) as? Double
+            ?? defaultEstimatedOffsetDB
+        let savedAdjustment = UserDefaults.standard.object(forKey: adjustmentKey) as? Double ?? 0
+        adjustmentDB = min(20, max(-20, savedAdjustment))
+        estimatedOffsetDB = baseOffsetDB + adjustmentDB
+    }
+
+    func setAdjustment(_ value: Double) {
+        adjustmentDB = min(20, max(-20, value))
+        UserDefaults.standard.set(adjustmentDB, forKey: adjustmentKey)
+        estimatedOffsetDB = baseOffsetDB + adjustmentDB
+        if let weightedLevel = aWeightedLevelDBFS {
+            levelDBA = weightedLevel + estimatedOffsetDB
+        }
+    }
+
+    func resetMaximum() {
+        maximumAWeightedDBFS = nil
+        peakDBFS = nil
     }
 
     func start() {
@@ -231,6 +260,7 @@ private final class DecibelMeterModel: ObservableObject {
         peakDBFS = nil
         aWeightedLevelDBFS = nil
         levelDBA = nil
+        maximumAWeightedDBFS = nil
 
         AVAudioSession.sharedInstance().requestRecordPermission { [weak self] granted in
             DispatchQueue.main.async {
@@ -305,9 +335,13 @@ private final class DecibelMeterModel: ObservableObject {
                 DispatchQueue.main.async {
                     guard let self, self.isRunning else { return }
                     self.levelDBFS = rawDBFS
-                    self.peakDBFS = rawPeakDBFS
+                    self.peakDBFS = max(self.peakDBFS ?? rawPeakDBFS, rawPeakDBFS)
                     self.aWeightedLevelDBFS = weightedDBFS
-                    self.levelDBA = self.calibrationOffsetDB.map { weightedDBFS + $0 }
+                    self.levelDBA = weightedDBFS + self.estimatedOffsetDB
+                    self.maximumAWeightedDBFS = max(
+                        self.maximumAWeightedDBFS ?? weightedDBFS,
+                        weightedDBFS
+                    )
                 }
             }
 
@@ -323,6 +357,7 @@ private final class DecibelMeterModel: ObservableObject {
             peakDBFS = nil
             aWeightedLevelDBFS = nil
             levelDBA = nil
+            maximumAWeightedDBFS = nil
             message = "无法启动麦克风：\(error.localizedDescription)"
         }
     }
@@ -330,31 +365,6 @@ private final class DecibelMeterModel: ObservableObject {
     private static func decibelsFS(amplitude: Double) -> Double {
         guard amplitude.isFinite else { return -100 }
         return max(-100, min(0, 20 * log10(max(amplitude, 0.00000001))))
-    }
-
-    @discardableResult
-    func calibrate(referenceLevelDBA: Double) -> Bool {
-        guard isRunning,
-              let measuredAWeightedDBFS = aWeightedLevelDBFS,
-              referenceLevelDBA.isFinite,
-              (20...130).contains(referenceLevelDBA) else {
-            message = "请先开始测量，并输入有效的参考声级计读数（20–130 dBA）。"
-            return false
-        }
-
-        let offset = referenceLevelDBA - measuredAWeightedDBFS
-        calibrationOffsetDB = offset
-        UserDefaults.standard.set(offset, forKey: calibrationKey)
-        levelDBA = measuredAWeightedDBFS + offset
-        message = "dBA 校准已保存。更换设备或麦克风后建议重新校准。"
-        return true
-    }
-
-    func clearCalibration() {
-        calibrationOffsetDB = nil
-        levelDBA = nil
-        UserDefaults.standard.removeObject(forKey: calibrationKey)
-        message = "已清除 dBA 校准。"
     }
 
     func stop() {
@@ -376,8 +386,7 @@ private final class DecibelMeterModel: ObservableObject {
 private struct DecibelMeterView: View {
     @StateObject private var model = DecibelMeterModel()
     @State private var selectedMode: DecibelDisplayMode = .environment
-    @State private var showCalibrationSheet = false
-    @State private var referenceLevelInput = "60.0"
+    @State private var showAdjustmentSheet = false
 
     private var primaryValue: Double? {
         selectedMode == .environment ? model.levelDBA : model.levelDBFS
@@ -405,12 +414,9 @@ private struct DecibelMeterView: View {
     }
 
     private var detailText: String {
-        if selectedMode == .digital {
-            return "未经 A 计权的数字音频电平"
-        }
-        return model.calibrationOffsetDB == nil
-            ? "A 计权已启用 · 尚未进行声级校准"
-            : "A 计权 · 已应用本机校准值"
+        selectedMode == .environment
+            ? "A 计权 · 通用麦克风灵敏度估算"
+            : "未经 A 计权的数字音频电平"
     }
 
     var body: some View {
@@ -418,15 +424,15 @@ private struct DecibelMeterView: View {
             VStack(spacing: 11) {
                 HStack {
                     Label(
-                        selectedMode == .environment ? "环境声级" : "数字音频电平",
+                        selectedMode == .environment ? "环境声级估算" : "数字音频电平",
                         systemImage: "waveform"
                     )
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                     Spacer()
                     ErosionTag(
-                        title: selectedMode == .environment && model.calibrationOffsetDB == nil
-                            ? "待校准"
+                        title: selectedMode == .environment
+                            ? "估算值"
                             : (model.isRunning ? "正在监听" : statusTitle),
                         symbol: selectedMode == .environment ? "waveform.path" : "waveform"
                     )
@@ -477,14 +483,14 @@ private struct DecibelMeterView: View {
             HStack(spacing: 12) {
                 if selectedMode == .environment {
                     ToolMetricTile(
-                        title: "A 计权原始电平",
-                        value: model.aWeightedLevelDBFS.map { String(format: "%.1f dBFS", $0) } ?? "等待采样",
-                        symbol: "waveform"
+                        title: "本次最大值",
+                        value: model.maximumLevelDBA.map { String(format: "%.1f dBA", $0) } ?? "等待采样",
+                        symbol: "arrow.up.to.line"
                     )
                     ToolMetricTile(
-                        title: "校准偏移",
-                        value: model.calibrationOffsetDB.map { String(format: "%+.1f dB", $0) } ?? "未校准",
-                        symbol: "slider.horizontal.3"
+                        title: "A 计权输入",
+                        value: model.aWeightedLevelDBFS.map { String(format: "%.1f dBFS", $0) } ?? "等待采样",
+                        symbol: "waveform"
                     )
                 } else {
                     ToolMetricTile(
@@ -508,37 +514,38 @@ private struct DecibelMeterView: View {
                 model.isRunning ? model.stop() : model.start()
             }
 
-            if selectedMode == .environment {
-                HStack(spacing: 10) {
+            HStack(spacing: 10) {
+                if selectedMode == .environment {
                     Button {
-                        showCalibrationSheet = true
+                        showAdjustmentSheet = true
                     } label: {
-                        Label("校准 dBA", systemImage: "scope")
+                        Label("微调估算值", systemImage: "slider.horizontal.3")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
-                    .disabled(!model.isRunning || model.aWeightedLevelDBFS == nil)
-
-                    if model.calibrationOffsetDB != nil {
-                        Button("清除校准") {
-                            model.clearCalibration()
-                        }
-                        .buttonStyle(.bordered)
-                    }
                 }
+
+                Button {
+                    model.resetMaximum()
+                } label: {
+                    Label("重置最大值", systemImage: "arrow.counterclockwise")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(model.maximumAWeightedDBFS == nil && model.peakDBFS == nil)
             }
 
             ToolStatusLine(
                 title: model.isRunning ? "麦克风已启用" : statusTitle,
                 detail: selectedMode == .environment
-                    ? (model.calibrationOffsetDB == nil ? "需要参考声级计校准 dBA" : "A 计权实时测量")
+                    ? "最大值在本次测量期间持续记录"
                     : "仅本机分析，不保存录音",
                 active: model.isRunning
             )
 
             Text(
                 selectedMode == .environment
-                    ? "dBA 使用 A 计权滤波。首次使用或更换设备后，请与已校准声级计对照校准；未校准前不显示虚假的 dBA 数值。"
+                    ? "dBA 使用 A 计权和通用灵敏度基准估算。不同 iPhone 的麦克风和系统增益会造成偏差，可按熟悉的声音环境微调；这不是专业声级计的校准测量。"
                     : "dBFS 是数字音频电平，正常情况下为负数，接近 0 dBFS 表示信号接近数字满量程。"
             )
             .font(.footnote)
@@ -562,44 +569,53 @@ private struct DecibelMeterView: View {
         .navigationTitle("分贝仪")
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear { model.stop() }
-        .sheet(isPresented: $showCalibrationSheet) {
+        .sheet(isPresented: $showAdjustmentSheet) {
             NavigationStack {
                 Form {
-                    Section("参考声级") {
-                        TextField("参考声级（dBA）", text: $referenceLevelInput)
-                            .keyboardType(.decimalPad)
-                        Text("将 iPhone 与一台已校准的声级计放在一起，在相同声音环境下同时测量。输入参考声级计当前显示的 dBA 数值，再应用校准。")
+                    Section("估算微调") {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text("显示偏移")
+                                Spacer()
+                                Text(String(format: "%+.1f dB", model.adjustmentDB))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                            }
+                            Slider(
+                                value: Binding(
+                                    get: { model.adjustmentDB },
+                                    set: { model.setAdjustment($0) }
+                                ),
+                                in: -20...20,
+                                step: 0.5
+                            )
+                            HStack {
+                                Text("−20 dB")
+                                Spacer()
+                                Text("+20 dB")
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                        }
+                        Text("这是显示层面的微调，不会改变麦克风硬件灵敏度，也不能替代专业仪器校准。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
                     Section {
-                        Text("校准会根据当前 A 计权麦克风电平计算本机偏移，并保存在本机。仅靠 iPhone 自身无法确定麦克风的绝对声压灵敏度。")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                        Button("恢复默认估算") {
+                            model.setAdjustment(0)
+                        }
                     }
                 }
-                .navigationTitle("校准环境声级")
+                .navigationTitle("分贝估算设置")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("取消") { showCalibrationSheet = false }
-                    }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("应用") {
-                            if let reference = Double(referenceLevelInput),
-                               model.calibrate(referenceLevelDBA: reference) {
-                                showCalibrationSheet = false
-                            }
-                        }
-                        .disabled(
-                            !model.isRunning ||
-                            model.aWeightedLevelDBFS == nil ||
-                            (Double(referenceLevelInput).map { !(20...130).contains($0) } ?? true)
-                        )
+                        Button("完成") { showAdjustmentSheet = false }
                     }
                 }
             }
-            .presentationDetents([.medium, .large])
+            .presentationDetents([.medium])
         }
     }
 }
