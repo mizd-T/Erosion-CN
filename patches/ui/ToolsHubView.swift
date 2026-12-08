@@ -107,6 +107,57 @@ struct ToolsHubView: View {
     }
 }
 
+// MARK: - Shared compact tool UI
+
+private struct ToolMetricTile: View {
+    let title: String
+    let value: String
+    var symbol: String = "waveform"
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Label(title, systemImage: symbol).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(value).font(.system(.title3, design: .rounded, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+private struct ToolStatusLine: View {
+    let title: String
+    let detail: String
+    var active = true
+    var body: some View {
+        HStack(spacing: 8) {
+            Circle().fill(active ? .green : .secondary).frame(width: 7, height: 7)
+            Text(title).font(.subheadline.weight(.medium))
+            Spacer(minLength: 4)
+            Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }.padding(.horizontal, 14).padding(.vertical, 12)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
+    }
+}
+
+private struct ToolPrimaryButton: View {
+    let title: String
+    let symbol: String
+    var active = false
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol).font(.body.weight(.semibold))
+                .frame(maxWidth: .infinity).padding(.vertical, 13)
+        }.buttonStyle(.borderedProminent).tint(active ? .orange : .blue).controlSize(.large)
+    }
+}
+
+private struct ToolCanvas: ViewModifier {
+    func body(content: Content) -> some View {
+        content.frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+    }
+}
+
 // MARK: - Decibel meter
 
 @MainActor
@@ -206,80 +257,29 @@ private final class DecibelMeterModel: ObservableObject {
 
 private struct DecibelMeterView: View {
     @StateObject private var model = DecibelMeterModel()
-
-    private var levelPercent: Double {
-        min(100, max(0, (model.levelDBFS + 60) / 60 * 100))
-    }
-
-    private var peakPercent: Double {
-        min(100, max(0, (model.peakDBFS + 60) / 60 * 100))
-    }
-
-    private var meterProgress: Double {
-        levelPercent / 100
-    }
-
+    private var progress: Double { min(1, max(0, (model.levelDBFS + 80) / 80)) }
     var body: some View {
-        List {
-            Section {
-                VStack(spacing: 18) {
-                    VStack(spacing: 5) {
-                        Text(String(format: "%.0f%%", levelPercent))
-                            .font(.system(size: 54, weight: .semibold, design: .rounded))
-                            .monospacedDigit()
-                            .contentTransition(.numericText())
-                        Text("相对音量")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 16)
-
-                    ProgressView(value: meterProgress)
-                        .tint(.blue)
-                        .scaleEffect(x: 1, y: 1.8, anchor: .center)
-
-                    HStack {
-                        Text("安静")
-                        Spacer()
-                        Text("峰值 \(Int(peakPercent.rounded()))%")
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                        Spacer()
-                        Text("响亮")
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                    Button {
-                        model.isRunning ? model.stop() : model.start()
-                    } label: {
-                        Label(model.isRunning ? "停止测量" : "开始测量",
-                              systemImage: model.isRunning ? "stop.fill" : "mic.fill")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .padding(.top, 4)
-
-                    if let message = model.message {
-                        Text(message)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .padding(.vertical, 8)
-            } header: {
-                Text("实时音量")
-            } footer: {
-                Text("仅在开始测量后启用麦克风。界面显示 0–100 的相对音量刻度，受麦克风增益和设备型号影响，不等同于经过校准的环境声压 dBA。音频只在本机实时分析，不保存录音。")
+        VStack(spacing: 14) {
+            VStack(spacing: 12) {
+                HStack { Label("实时声级", systemImage: "waveform").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary); Spacer(); ErosionTag(title: model.isRunning ? "正在监听" : "已暂停", symbol: "mic") }
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(String(format: "%.1f", model.levelDBFS)).font(.system(size: 66, weight: .bold, design: .rounded)).monospacedDigit().contentTransition(.numericText()).minimumScaleFactor(0.6).lineLimit(1)
+                    Text("dBFS").font(.title3.weight(.semibold)).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity)
+                Text("数字音频电平 · 非校准环境 dBA").font(.footnote).foregroundStyle(.secondary)
+                ProgressView(value: progress).tint(.blue).scaleEffect(x: 1, y: 2.2)
+                HStack { Text("−80 dBFS"); Spacer(); Text("0 dBFS") }.font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
+            }.padding(18).background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            HStack(spacing: 12) {
+                ToolMetricTile(title: "本次峰值", value: String(format: "%.1f dBFS", model.peakDBFS), symbol: "arrow.up.to.line")
+                ToolMetricTile(title: "测量状态", value: model.isRunning ? "实时采样" : "未开始", symbol: "mic")
             }
-        }
-        .listStyle(.insetGrouped)
-        .navigationTitle("分贝仪")
-        .navigationBarTitleDisplayMode(.inline)
-        .onDisappear { model.stop() }
-    }
+            ToolPrimaryButton(title: model.isRunning ? "停止测量" : "开始测量", symbol: model.isRunning ? "stop.fill" : "mic.fill", active: model.isRunning) { model.isRunning ? model.stop() : model.start() }
+            ToolStatusLine(title: model.isRunning ? "麦克风已启用" : "等待开始测量", detail: "仅本机分析，不保存录音", active: model.isRunning)
+            if let message = model.message { Text(message).font(.footnote).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading) }
+            Spacer(minLength: 0)
+        }.padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 8).modifier(ToolCanvas())
+            .navigationTitle("分贝仪").navigationBarTitleDisplayMode(.inline).onDisappear { model.stop() }
 }
 
 // MARK: - Altimeter
@@ -362,56 +362,27 @@ private final class AltimeterToolModel: ObservableObject {
 
 private struct AltimeterToolView: View {
     @StateObject private var model = AltimeterToolModel()
-
     var body: some View {
-        List {
-            Section {
-                VStack(spacing: 8) {
-                    Image(systemName: "mountain.2.fill")
-                        .font(.system(size: 34, weight: .regular))
-                        .foregroundStyle(.tint)
-                        .padding(.bottom, 6)
-                    Text(String(format: "%+.1f m", model.relativeAltitude))
-                        .font(.system(size: 42, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                        .contentTransition(.numericText())
-                    Text("相对高度")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 20)
-            } header: {
-                Text("气压高度")
-            } footer: {
-                Text("相对高度以打开测量时的位置为零点，显示之后的高度变化，不是 GPS 海拔绝对值。")
+        VStack(spacing: 14) {
+            VStack(spacing: 8) {
+                HStack { Label("当前海拔高度", systemImage: "mountain.2.fill").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary); Spacer(); ErosionTag(title: model.currentAltitude == nil ? "定位中" : "GPS 海拔", symbol: "location.fill") }
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Text(model.currentAltitude.map { String(format: "%.1f", $0) } ?? "—").font(.system(size: 58, weight: .bold, design: .rounded)).monospacedDigit().contentTransition(.numericText()).minimumScaleFactor(0.6).lineLimit(1)
+                    Text("m").font(.title2.weight(.semibold)).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity)
+                Text(model.verticalAccuracy.map { "垂直精度约 ±\(Int($0.rounded())) m" } ?? "等待 GPS 高度数据").font(.footnote).foregroundStyle(.secondary)
+            }.padding(18).background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            HStack(spacing: 12) {
+                ToolMetricTile(title: "相对高度变化", value: String(format: "%+.1f m", model.relativeAltitude), symbol: "arrow.up.and.down")
+                ToolMetricTile(title: "当前气压", value: model.pressureHPA.map { String(format: "%.1f hPa", $0) } ?? "读取中", symbol: "barometer")
             }
-
-            Section("气压") {
-                LabeledContent("当前气压", value: model.pressureHPA.map { String(format: "%.1f hPa", $0) } ?? "等待数据")
-                LabeledContent("传感器状态", value: model.isRunning ? "正在测量" : "已停止")
-            }
-
-            Section {
-                Button {
-                    model.isRunning ? model.stop() : model.start()
-                } label: {
-                    Label(model.isRunning ? "停止测量" : "开始测量",
-                          systemImage: model.isRunning ? "pause.fill" : "play.fill")
-                }
-                if let message = model.message {
-                    Text(message)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .listStyle(.insetGrouped)
-        .navigationTitle("海拔计")
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear { model.start() }
-        .onDisappear { model.stop() }
-    }
+            ToolPrimaryButton(title: model.isRunning ? "停止测量" : "开始测量", symbol: model.isRunning ? "pause.fill" : "play.fill", active: model.isRunning) { model.isRunning ? model.stop() : model.start() }
+            ToolStatusLine(title: model.isRunning ? "传感器运行中" : "测量已暂停", detail: "GPS 海拔 + 气压相对高度", active: model.isRunning)
+            Text("GPS 海拔受定位环境影响；相对高度以开始测量的位置为零点。").font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            if let message = model.message { Text(message).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
+            Spacer(minLength: 0)
+        }.padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 8).modifier(ToolCanvas())
+            .navigationTitle("海拔计").navigationBarTitleDisplayMode(.inline).onAppear { model.start() }.onDisappear { model.stop() }
 }
 
 // MARK: - Motion sensor model
@@ -503,143 +474,64 @@ private final class MotionToolsModel: ObservableObject {
 
 private struct GForceToolView: View {
     @StateObject private var model = MotionToolsModel()
-
     var body: some View {
-        List {
-            Section {
-                VStack(spacing: 16) {
-                    Text(String(format: "%.2f G", model.totalG))
-                        .font(.system(size: 52, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                        .contentTransition(.numericText())
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 16)
-
-                    Gauge(value: min(4, max(0, model.totalG)), in: 0...4) {
-                        Text("运动加速度")
-                    } currentValueLabel: {
-                        Text(String(format: "%.2f", model.totalG))
-                            .monospacedDigit()
-                    }
-                    .gaugeStyle(.linearCapacity)
-
-                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
-                        GridRow {
-                            Text("X 轴").foregroundStyle(.secondary)
-                            Spacer()
-                            Text(String(format: "%+.2f G", model.xG)).monospacedDigit()
-                        }
-                        GridRow {
-                            Text("Y 轴").foregroundStyle(.secondary)
-                            Spacer()
-                            Text(String(format: "%+.2f G", model.yG)).monospacedDigit()
-                        }
-                        GridRow {
-                            Text("Z 轴").foregroundStyle(.secondary)
-                            Spacer()
-                            Text(String(format: "%+.2f G", model.zG)).monospacedDigit()
-                        }
-                    }
-                    .font(.body)
-                    .padding(.vertical, 6)
-                }
-            } header: {
-                Text("实时加速度")
-            } footer: {
-                Text("已扣除重力，仅显示设备自身的运动加速度。手机静止平放时应接近 0 G；轻微传感器噪声会经过滤波处理。")
+        VStack(spacing: 14) {
+            VStack(spacing: 9) {
+                HStack { Label("合加速度", systemImage: "gyroscope").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary); Spacer(); ErosionTag(title: model.isAvailable ? "传感器正常" : "不可用", symbol: "sensor") }
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(String(format: "%.3f", model.totalG)).font(.system(size: 62, weight: .bold, design: .rounded)).monospacedDigit().contentTransition(.numericText()).minimumScaleFactor(0.6).lineLimit(1)
+                    Text("G").font(.title2.weight(.semibold)).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity)
+                Gauge(value: min(4, max(0, model.totalG)), in: 0...4) {}.gaugeStyle(.linearCapacity).tint(.blue)
+                HStack { Text("0 G · 静止"); Spacer(); Text("4 G+ · 强运动") }.font(.caption2).foregroundStyle(.tertiary)
+            }.padding(18).background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            HStack(spacing: 9) {
+                ToolMetricTile(title: "X 轴 · 左右", value: String(format: "%+.2f G", model.xG), symbol: "arrow.left.and.right")
+                ToolMetricTile(title: "Y 轴 · 前后", value: String(format: "%+.2f G", model.yG), symbol: "arrow.up.and.down")
+                ToolMetricTile(title: "Z 轴 · 垂直", value: String(format: "%+.2f G", model.zG), symbol: "arrow.up")
             }
-
-            if !model.isAvailable {
-                Section {
-                    ContentUnavailableView("传感器不可用", systemImage: "gyroscope",
-                                           description: Text("当前设备或系统未提供设备运动数据。"))
-                }
-            }
-        }
-        .listStyle(.insetGrouped)
-        .navigationTitle("G 值计")
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear { model.start() }
-        .onDisappear { model.stop() }
-    }
+            ToolStatusLine(title: model.isAvailable ? "实时运动数据" : "等待传感器", detail: "已扣除重力分量", active: model.isAvailable)
+            Text("手机静止时读数应接近 0 G。移动或晃动设备时，数值会随三轴加速度变化。").font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            if let message = model.message { Text(message).font(.footnote).foregroundStyle(.secondary) }
+            Spacer(minLength: 0)
+        }.padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 8).modifier(ToolCanvas())
+            .navigationTitle("G 值计").navigationBarTitleDisplayMode(.inline).onAppear { model.start() }.onDisappear { model.stop() }
 }
 
 // MARK: - Level
 
 private struct LevelToolView: View {
     @StateObject private var model = MotionToolsModel()
-
-    private var rollText: String { String(format: "%+.1f°", model.rollDegrees) }
-    private var pitchText: String { String(format: "%+.1f°", model.pitchDegrees) }
-
+    private var isLevel: Bool { abs(model.rollDegrees) < 1 && abs(model.pitchDegrees) < 1 }
     var body: some View {
-        List {
-            Section {
-                VStack(spacing: 20) {
+        VStack(spacing: 12) {
+            VStack(spacing: 9) {
+                HStack { Label("水平校准", systemImage: "level").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary); Spacer(); ErosionTag(title: isLevel ? "已调平" : "调整中", symbol: isLevel ? "checkmark.circle.fill" : "scope", tint: isLevel ? .green : .blue) }
+                GeometryReader { proxy in
+                    let side = min(proxy.size.width, proxy.size.height, 258)
                     ZStack {
-                        Circle()
-                            .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
-                            .frame(width: 230, height: 230)
-                        Circle()
-                            .stroke(Color.secondary.opacity(0.18), style: StrokeStyle(lineWidth: 1, dash: [4, 5]))
-                            .frame(width: 150, height: 150)
-                        Rectangle()
-                            .fill(Color.secondary.opacity(0.25))
-                            .frame(width: 1, height: 230)
-                        Rectangle()
-                            .fill(Color.secondary.opacity(0.25))
-                            .frame(width: 230, height: 1)
-                        Circle()
-                            .fill(Color.blue)
-                            .frame(width: 16, height: 16)
-                            .offset(
-                                x: CGFloat(max(-1, min(1, model.rollDegrees / 45))) * 88,
-                                y: CGFloat(max(-1, min(1, model.pitchDegrees / 45))) * 88
-                            )
-                        Image(systemName: "iphone")
-                            .font(.system(size: 24, weight: .medium))
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 12)
-
-                    HStack(spacing: 0) {
-                        angleValue(title: "左右倾斜", value: rollText)
-                        Divider().frame(height: 42)
-                        angleValue(title: "前后倾斜", value: pitchText)
-                    }
+                        Circle().stroke(Color.secondary.opacity(0.2), lineWidth: 1.5).frame(width: side, height: side)
+                        Circle().stroke(Color.secondary.opacity(0.16), style: StrokeStyle(lineWidth: 1, dash: [5, 6])).frame(width: side * 0.66, height: side * 0.66)
+                        Rectangle().fill(Color.secondary.opacity(0.22)).frame(width: 1, height: side)
+                        Rectangle().fill(Color.secondary.opacity(0.22)).frame(width: side, height: 1)
+                        Circle().stroke(isLevel ? Color.green : Color.orange, lineWidth: 3).frame(width: side * 0.25, height: side * 0.25)
+                        Circle().fill(isLevel ? Color.green : Color.blue).frame(width: 17, height: 17).offset(x: CGFloat(max(-1, min(1, model.rollDegrees / 45))) * side * 0.34, y: CGFloat(max(-1, min(1, model.pitchDegrees / 45))) * side * 0.34)
+                        Circle().fill(Color.primary.opacity(0.15)).frame(width: 5, height: 5)
+                        Rectangle().fill(Color.primary.opacity(0.2)).frame(width: 18, height: 1)
+                        Rectangle().fill(Color.primary.opacity(0.2)).frame(width: 1, height: 18)
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                }.frame(height: 258)
+                HStack(spacing: 0) {
+                    VStack(spacing: 4) { Text(String(format: "%+.1f°", model.rollDegrees)).font(.system(.title, design: .rounded, weight: .bold)).monospacedDigit().contentTransition(.numericText()); Text("左右倾斜").font(.caption).foregroundStyle(.secondary) }.frame(maxWidth: .infinity)
+                    Rectangle().fill(Color.secondary.opacity(0.18)).frame(width: 1, height: 42)
+                    VStack(spacing: 4) { Text(String(format: "%+.1f°", model.pitchDegrees)).font(.system(.title, design: .rounded, weight: .bold)).monospacedDigit().contentTransition(.numericText()); Text("前后倾斜").font(.caption).foregroundStyle(.secondary) }.frame(maxWidth: .infinity)
                 }
-                .padding(.bottom, 12)
-            } header: {
-                Text("水平状态")
-            } footer: {
-                Text("将 iPhone 放在平整表面上，两个角度都接近 0° 时表示水平。")
-            }
-
-            if !model.isAvailable {
-                Section {
-                    ContentUnavailableView("传感器不可用", systemImage: "level",
-                                           description: Text("当前设备或系统未提供设备运动数据。"))
-                }
-            }
-        }
-        .listStyle(.insetGrouped)
-        .navigationTitle("水平仪")
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear { model.start() }
-        .onDisappear { model.stop() }
-    }
-
-    private func angleValue(title: String, value: String) -> some View {
-        VStack(spacing: 4) {
-            Text(value)
-                .font(.system(.title2, design: .rounded, weight: .semibold))
-                .monospacedDigit()
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
+            }.padding(16).background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            ToolStatusLine(title: isLevel ? "设备处于水平状态" : "请微调设备位置", detail: "目标角度 0.0°", active: isLevel)
+            Text("蓝色指示点进入中心圆圈且两个角度接近 0° 时，即表示水平。").font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            Spacer(minLength: 0)
+        }.padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 8).modifier(ToolCanvas())
+            .navigationTitle("水平仪").navigationBarTitleDisplayMode(.inline).onAppear { model.start() }.onDisappear { model.stop() }
     }
 }
 
@@ -673,6 +565,38 @@ private final class CompassToolModel: NSObject, ObservableObject, CLLocationMana
     }
 
     deinit { manager.stopUpdatingHeading() }
+}
+
+private struct CompassToolView: View {
+    @StateObject private var model = CompassToolModel()
+    private var direction: String { ["北", "东北", "东", "东南", "南", "西南", "西", "西北"][Int((model.heading / 45).rounded()) % 8] }
+    var body: some View {
+        VStack(spacing: 14) {
+            VStack(spacing: 8) {
+                HStack { Label("当前朝向", systemImage: "location.north.circle").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary); Spacer(); ErosionTag(title: model.isAvailable ? "指南针已连接" : "不可用", symbol: "location.north.fill") }
+                ZStack {
+                    Circle().stroke(Color.secondary.opacity(0.18), lineWidth: 1).frame(width: 226, height: 226)
+                    Circle().stroke(Color.secondary.opacity(0.1), style: StrokeStyle(lineWidth: 1, dash: [3, 5])).frame(width: 180, height: 180)
+                    ForEach(0..<8, id: \.self) { i in Capsule().fill(Color.secondary.opacity(i.isMultiple(of: 2) ? 0.55 : 0.25)).frame(width: 2, height: i.isMultiple(of: 2) ? 12 : 7).offset(y: -108).rotationEffect(.degrees(Double(i) * 45)) }
+                    VStack { Text("N").font(.headline.bold()).foregroundStyle(.red); Spacer(); Text("S").font(.headline).foregroundStyle(.secondary) }.frame(height: 196)
+                    HStack { Text("W").font(.caption.weight(.semibold)).foregroundStyle(.secondary); Spacer(); Text("E").font(.caption.weight(.semibold)).foregroundStyle(.secondary) }.frame(width: 196)
+                    Image(systemName: "location.north.fill").font(.system(size: 34, weight: .medium)).foregroundStyle(.blue).rotationEffect(.degrees(model.heading))
+                    Circle().fill(Color.primary.opacity(0.65)).frame(width: 7, height: 7)
+                }.frame(maxWidth: .infinity).frame(height: 230)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(String(format: "%.0f°", model.heading)).font(.system(size: 54, weight: .bold, design: .rounded)).monospacedDigit().contentTransition(.numericText())
+                    Text(direction).font(.title3.weight(.semibold)).foregroundStyle(.secondary)
+                }
+            }.padding(16).background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            HStack(spacing: 12) {
+                ToolMetricTile(title: "方位角", value: String(format: "%.1f°", model.heading), symbol: "angle")
+                ToolMetricTile(title: "方向精度", value: model.accuracy.map { "±\(Int($0.rounded()))°" } ?? "校准中", symbol: "scope")
+            }
+            ToolStatusLine(title: "磁力计实时更新", detail: "远离磁铁及金属干扰", active: model.isAvailable)
+            Spacer(minLength: 0)
+        }.padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 8).modifier(ToolCanvas())
+            .navigationTitle("指南针").navigationBarTitleDisplayMode(.inline).onAppear { model.start() }.onDisappear { model.stop() }
+    }
 }
 
 private struct CompassToolView: View {
