@@ -61,6 +61,45 @@ struct ToolsHubView: View {
                     )
                 }
 
+                Section("传感器中心") {
+                    toolLink(
+                        "实时传感器",
+                        subtitle: "查看姿态角、重力、加速度、陀螺仪和磁场",
+                        symbol: "sensor.tag.radiowaves.forward",
+                        destination: SensorCenterToolView()
+                    )
+                }
+
+                Section("设备监测") {
+                    toolLink(
+                        "设备信息中心",
+                        subtitle: "查看硬件型号、屏幕参数、电池和系统状态",
+                        symbol: "iphone",
+                        destination: ErosionDeviceInfoView()
+                    )
+                    toolLink(
+                        "性能监控",
+                        subtitle: "观察本应用 CPU、内存预算和系统热状态",
+                        symbol: "speedometer",
+                        destination: ErosionPerformanceMonitorView()
+                    )
+                    toolLink(
+                        "内存监控",
+                        subtitle: "查看本应用内存占用与剩余预算",
+                        symbol: "memorychip",
+                        destination: ErosionMemoryMonitorView()
+                    )
+                }
+
+                Section("屏幕工具") {
+                    toolLink(
+                        "屏幕与触控检测",
+                        subtitle: "查看屏幕分辨率、最大刷新率并测试触控区域",
+                        symbol: "hand.tap",
+                        destination: ScreenDiagnosticsToolView()
+                    )
+                }
+
                 Section("网络") {
                     toolLink(
                         "网络诊断",
@@ -1635,5 +1674,417 @@ private struct NetworkDiagnosticsToolView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { model.startMonitoring() }
         .onDisappear { model.stop() }
+    }
+}
+
+
+// MARK: - Unified sensor center
+
+private struct MicroHubSensorSnapshot {
+    let yaw: Double
+    let pitch: Double
+    let roll: Double
+    let gravity: (x: Double, y: Double, z: Double)
+    let userAcceleration: (x: Double, y: Double, z: Double)
+    let rotationRate: (x: Double, y: Double, z: Double)
+    let magneticField: (x: Double, y: Double, z: Double)
+    let magneticAccuracy: String
+    let sampledAt: Date
+}
+
+@MainActor
+private final class MicroHubSensorCenterModel: ObservableObject {
+    @Published private(set) var snapshot: MicroHubSensorSnapshot?
+    @Published private(set) var isAvailable = false
+    @Published private(set) var message: String?
+
+    private let manager = CMMotionManager()
+
+    func start() {
+        guard !manager.isDeviceMotionActive else { return }
+        guard manager.isDeviceMotionAvailable else {
+            isAvailable = false
+            message = "当前设备无法提供完整的融合运动传感器数据。"
+            return
+        }
+
+        manager.deviceMotionUpdateInterval = 1.0 / 20.0
+        manager.startDeviceMotionUpdates(
+            using: .xMagneticNorthZVertical,
+            to: .main
+        ) { [weak self] motion, error in
+            guard let self else { return }
+            if let error {
+                Task { @MainActor in
+                    self.message = "传感器读取失败：\(error.localizedDescription)"
+                    self.isAvailable = false
+                }
+                return
+            }
+            guard let motion else { return }
+            Task { @MainActor in
+                self.apply(motion)
+            }
+        }
+        isAvailable = true
+        message = nil
+    }
+
+    private func apply(_ motion: CMDeviceMotion) {
+        let field = motion.magneticField
+        let accuracy: String
+        switch field.accuracy {
+        case .uncalibrated: accuracy = "未校准"
+        case .low: accuracy = "低"
+        case .medium: accuracy = "中"
+        case .high: accuracy = "高"
+        @unknown default: accuracy = "未知"
+        }
+
+        snapshot = MicroHubSensorSnapshot(
+            yaw: motion.attitude.yaw * 180 / .pi,
+            pitch: motion.attitude.pitch * 180 / .pi,
+            roll: motion.attitude.roll * 180 / .pi,
+            gravity: (motion.gravity.x, motion.gravity.y, motion.gravity.z),
+            userAcceleration: (
+                motion.userAcceleration.x,
+                motion.userAcceleration.y,
+                motion.userAcceleration.z
+            ),
+            rotationRate: (
+                motion.rotationRate.x,
+                motion.rotationRate.y,
+                motion.rotationRate.z
+            ),
+            magneticField: (field.field.x, field.field.y, field.field.z),
+            magneticAccuracy: accuracy,
+            sampledAt: Date()
+        )
+    }
+
+    func stop() {
+        manager.stopDeviceMotionUpdates()
+    }
+
+    deinit {
+        manager.stopDeviceMotionUpdates()
+    }
+}
+
+private struct SensorCenterToolView: View {
+    @StateObject private var model = MicroHubSensorCenterModel()
+    private var snapshot: MicroHubSensorSnapshot? { model.snapshot }
+
+    var body: some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 13) {
+                    HStack {
+                        Label("融合姿态", systemImage: "gyroscope")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        ErosionTag(
+                            title: model.isAvailable ? "实时采样" : "未连接",
+                            symbol: model.isAvailable ? "checkmark.circle.fill" : "sensor"
+                        )
+                    }
+
+                    HStack(spacing: 0) {
+                        angleValue("偏航", value: snapshot?.yaw)
+                        Divider().frame(height: 48)
+                        angleValue("俯仰", value: snapshot?.pitch)
+                        Divider().frame(height: 48)
+                        angleValue("横滚", value: snapshot?.roll)
+                    }
+
+                    if let sampledAt = snapshot?.sampledAt {
+                        Text("更新于 \(sampledAt.formatted(date: .omitted, time: .standard))")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .padding(.vertical, 5)
+            } header: {
+                HeaderLabel("实时姿态角", symbol: "rotate.3d")
+            }
+
+            Section {
+                if let value = snapshot {
+                    SensorVectorRow(title: "重力", unit: "G", values: value.gravity)
+                    SensorVectorRow(title: "用户加速度", unit: "G", values: value.userAcceleration)
+                    SensorVectorRow(title: "陀螺仪角速度", unit: "rad/s", values: value.rotationRate)
+                } else {
+                    Text(model.message ?? "正在等待第一帧传感器数据…")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                HeaderLabel("运动传感器", symbol: "waveform.path.ecg")
+            } footer: {
+                Text("用户加速度已经由 Core Motion 扣除重力分量。数值会随设备方向和运动状态变化。")
+            }
+
+            Section {
+                if let value = snapshot {
+                    SensorVectorRow(title: "磁场强度", unit: "μT", values: value.magneticField)
+                    LabeledContent("校准状态", value: value.magneticAccuracy)
+                } else {
+                    Text("磁力计数据将在传感器连接后显示。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                HeaderLabel("磁力计", symbol: "safari")
+            } footer: {
+                Text("磁场读数可能受到磁吸配件、扬声器和周围金属物体干扰。")
+            }
+
+            if let message = model.message {
+                Section {
+                    Label(message, systemImage: "exclamationmark.triangle")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("实时传感器")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { model.start() }
+        .onDisappear { model.stop() }
+    }
+
+    @ViewBuilder
+    private func angleValue(_ title: String, value: Double?) -> some View {
+        VStack(spacing: 5) {
+            Text(value.map { String(format: "%+.1f°", $0) } ?? "—")
+                .font(.system(.title3, design: .rounded, weight: .semibold))
+                .monospacedDigit()
+                .contentTransition(.numericText())
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+private struct SensorVectorRow: View {
+    let title: String
+    let unit: String
+    let values: (x: Double, y: Double, z: Double)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.subheadline.weight(.medium))
+            HStack(spacing: 8) {
+                component("X", value: values.x)
+                component("Y", value: values.y)
+                component("Z", value: values.z)
+            }
+        }
+        .padding(.vertical, 3)
+    }
+
+    private func component(_ axis: String, value: Double) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(axis)
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.secondary)
+            Text(String(format: "%+.3f", value))
+                .font(.system(.footnote, design: .rounded, weight: .semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.72)
+            Text(unit)
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(9)
+        .background(
+            Color(uiColor: .tertiarySystemGroupedBackground),
+            in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+        )
+    }
+}
+
+// MARK: - Screen and touch diagnostics
+
+private struct ScreenDiagnosticsToolView: View {
+    @State private var lastTouch: CGPoint?
+    @State private var touchCount = 0
+    @State private var isShowingColorTest = false
+
+    private var screen: UIScreen { UIScreen.main }
+
+    var body: some View {
+        List {
+            Section {
+                LabeledContent(
+                    "原生分辨率",
+                    value: "\(Int(screen.nativeBounds.width)) × \(Int(screen.nativeBounds.height)) px"
+                )
+                LabeledContent(
+                    "逻辑尺寸",
+                    value: "\(Int(screen.bounds.width)) × \(Int(screen.bounds.height)) pt"
+                )
+                LabeledContent("屏幕缩放", value: String(format: "%.2f×", screen.nativeScale))
+                LabeledContent("最大支持刷新率", value: "\(screen.maximumFramesPerSecond) Hz")
+            } header: {
+                HeaderLabel("显示参数", symbol: "display")
+            } footer: {
+                Text("刷新率显示屏幕向系统报告的最大支持值，不代表本页面正在测量实际每一帧的刷新频率。")
+            }
+
+            Section {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("在下方区域轻触或滑动，观察触点是否连续跟随手指。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+
+                    GeometryReader { proxy in
+                        ZStack(alignment: .topLeading) {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(Color(uiColor: .tertiarySystemGroupedBackground))
+                            Path { path in
+                                path.move(to: CGPoint(x: proxy.size.width / 2, y: 0))
+                                path.addLine(to: CGPoint(x: proxy.size.width / 2, y: proxy.size.height))
+                                path.move(to: CGPoint(x: 0, y: proxy.size.height / 2))
+                                path.addLine(to: CGPoint(x: proxy.size.width, y: proxy.size.height / 2))
+                            }
+                            .stroke(Color.secondary.opacity(0.16), style: StrokeStyle(lineWidth: 1, dash: [5, 5]))
+
+                            if let lastTouch {
+                                Circle()
+                                    .fill(Color.accentColor.opacity(0.18))
+                                    .frame(width: 42, height: 42)
+                                    .overlay {
+                                        Circle().stroke(Color.accentColor, lineWidth: 2)
+                                    }
+                                    .position(lastTouch)
+                            } else {
+                                Text("触控测试区域")
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: proxy.size.width, height: proxy.size.height)
+                            }
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .contentShape(Rectangle())
+                        .gesture(
+                            DragGesture(minimumDistance: 0)
+                                .onChanged { value in lastTouch = value.location }
+                                .onEnded { _ in touchCount += 1 }
+                        )
+                    }
+                    .frame(height: 210)
+
+                    HStack {
+                        Label("完成触控 \(touchCount) 次", systemImage: "hand.tap")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("清除") {
+                            lastTouch = nil
+                            touchCount = 0
+                        }
+                        .font(.caption.weight(.semibold))
+                    }
+                }
+                .padding(.vertical, 4)
+            } header: {
+                HeaderLabel("触控响应检查", symbol: "hand.tap")
+            } footer: {
+                Text("这是应用内触控区域检查，可用于观察明显的触控断点；它不是专业触控采样率或屏幕硬件诊断。")
+            }
+
+            Section {
+                Button {
+                    isShowingColorTest = true
+                } label: {
+                    Label("打开纯色显示测试", systemImage: "circle.lefthalf.filled")
+                }
+            } header: {
+                HeaderLabel("显示颜色检查", symbol: "paintpalette")
+            } footer: {
+                Text("依次显示常见纯色画面，方便肉眼检查明显的坏点、色彩异常或残影。")
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("屏幕与触控检测")
+        .navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(isPresented: $isShowingColorTest) {
+            ScreenColorTestView()
+        }
+    }
+}
+
+private struct ScreenColorTestView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var index = 0
+
+    private let patterns: [(title: String, color: Color)] = [
+        ("白色", .white),
+        ("黑色", .black),
+        ("红色", .red),
+        ("绿色", .green),
+        ("蓝色", .blue),
+        ("黄色", .yellow),
+        ("青色", .cyan),
+        ("洋红", .magenta)
+    ]
+
+    var body: some View {
+        ZStack {
+            patterns[index].color.ignoresSafeArea()
+
+            VStack(spacing: 12) {
+                HStack {
+                    Text("显示测试 · \(patterns[index].title)")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Button("退出") { dismiss() }
+                        .font(.subheadline.weight(.semibold))
+                }
+                .padding(12)
+                .background(.ultraThinMaterial, in: Capsule())
+
+                Spacer()
+
+                Text("轻点屏幕切换颜色")
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 8)
+                    .background(.ultraThinMaterial, in: Capsule())
+
+                HStack {
+                    Button {
+                        index = (index - 1 + patterns.count) % patterns.count
+                    } label: {
+                        Label("上一个", systemImage: "chevron.left")
+                    }
+                    Spacer()
+                    Button {
+                        index = (index + 1) % patterns.count
+                    } label: {
+                        Label("下一个", systemImage: "chevron.right")
+                    }
+                }
+                .font(.subheadline.weight(.semibold))
+                .padding(12)
+                .background(.ultraThinMaterial, in: Capsule())
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
+        }
+        .foregroundStyle(.primary)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            index = (index + 1) % patterns.count
+        }
     }
 }
