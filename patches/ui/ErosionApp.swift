@@ -55,11 +55,17 @@ struct ErosionApp: App {
                     }
                     .tag(1)
 
+                ToolsHubView()
+                    .tabItem {
+                        Label("工具", systemImage: "wrench.and.screwdriver")
+                    }
+                    .tag(2)
+
                 FMRootView()
                     .tabItem {
                         Label("文件", systemImage: "folder")
                     }
-                    .tag(2)
+                    .tag(3)
             }
             .tabViewStyle(.automatic)
             .tint(.blue)

@@ -1,1 +1,3 @@
 "CFBundleDisplayName" = "MicroHub";
+
+"NSMicrophoneUsageDescription" = "The decibel meter uses the microphone only while measuring. Audio is analyzed on-device and is not recorded or saved.";

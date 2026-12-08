@@ -1,1 +1,3 @@
 "CFBundleDisplayName" = "微枢";
+
+"NSMicrophoneUsageDescription" = "分贝仪仅在你开始测量时使用麦克风分析环境声音，不录制或保存音频。";
