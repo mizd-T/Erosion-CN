@@ -7,6 +7,20 @@ struct TweaksView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text("探索设备能力")
+                            .font(.system(.title3, design: .rounded, weight: .bold))
+                            .foregroundStyle(.primary)
+                        Text("按类别管理系统工具、设备监控与配置功能")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 7)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                }
+
                 Section("功能模块") {
                     DisclosureGroup(isExpanded: expansionBinding(for: "appearance")) {
                         featureLink(
@@ -218,23 +232,29 @@ struct TweaksView: View {
     }
 
     private func categoryLabel(_ title: String, subtitle: String, symbol: String) -> some View {
-        Label {
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: 13) {
+            Image(systemName: symbol)
+                .font(.system(size: 18, weight: .semibold))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(ErosionTheme.accent)
+                .frame(width: 42, height: 42)
+                .background(ErosionTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(.body)
+                    .font(.system(.body, design: .rounded, weight: .semibold))
                     .foregroundStyle(.primary)
                 Text(subtitle)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
-        } icon: {
-            Image(systemName: symbol)
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .frame(width: 26)
-                .accessibilityHidden(true)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .padding(.vertical, 5)
+        .contentShape(Rectangle())
     }
 
     private func featureLink<Destination: View>(
@@ -246,23 +266,28 @@ struct TweaksView: View {
         NavigationLink {
             destination()
         } label: {
-            Label {
-                VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 12) {
+                Image(systemName: symbol)
+                    .font(.system(size: 16, weight: .medium))
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(ErosionTheme.accent)
+                    .frame(width: 30, height: 34)
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 3) {
                     Text(title)
-                        .font(.body)
+                        .font(.system(.body, weight: .medium))
                         .foregroundStyle(.primary)
                     Text(subtitle)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                        .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-            } icon: {
-                Image(systemName: symbol)
-                    .font(.body)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 26)
-                    .accessibilityHidden(true)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .padding(.vertical, 3)
+            .contentShape(Rectangle())
         }
     }
 }
